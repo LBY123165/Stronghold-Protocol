@@ -715,12 +715,12 @@ export function makeCtx(m, ps, source, hook, ev = null, preview = null) {
         // [ASSUMED] For mixed candidates, use the existing per-tier copy weight; no official weights are published.
         for (const id of new Set(opts.tierExemptChess)) {
           const rec = gd.chess(id);
-          if (rec?.recruitTierExempt !== true || !rec.isHidden || rec.isGolden || rec.isDiy || m.pool.has(id) || m.chessExcluded(rec)) continue;
+          if (rec?.recruitTierExempt !== true || !rec.isHidden || rec.isGolden || rec.isDiy || m.poolFor(ps).has(id) || m.chessExcluded(rec)) continue;
           exempt.push([id, { tier: gd.tierOf(id), left: gd.poolCopies(id), tierExempt: true }]);
         }
         if (exempt.length) extra = [...(extra || []), ...exempt];
       }
-      return m.pool.roll(rng, { maxTier: Number.isInteger(opts.maxTier) ? opts.maxTier : 6, tier: Number.isInteger(opts.tier) ? opts.tier : null, filter: f, extra, ignoreCounts: opts.ignoreCounts === true });
+      return m.poolFor(ps).roll(rng, { maxTier: Number.isInteger(opts.maxTier) ? opts.maxTier : 6, tier: Number.isInteger(opts.tier) ? opts.tier : null, filter: f, extra, ignoreCounts: opts.ignoreCounts === true });
     },
     rollItem: (opts = {}) => rolls.rollItemId(opts),
     /**

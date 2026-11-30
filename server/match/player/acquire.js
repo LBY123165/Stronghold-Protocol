@@ -206,7 +206,7 @@ export class PlayerAcquire {
     if (!rec || rec.isGolden) return false;
     const gid = rec.upgradeChessId || rec.goldenId;
     if (!gid || !this.gd.item(gid)) return false;
-    if (this.m.itemPool.left(piece.id) < 1) return false;
+    if (this.m.itemPoolFor(this).left(piece.id) < 1) return false;
     piece.id = gid;
     this.recompute();
     return true;
@@ -234,7 +234,7 @@ export class PlayerAcquire {
       const fresh = (id) => !list.includes(id);
       for (let i = 0; i < ro.count; i++) { // loop-cap: rewardOffer().count ≤ MAX_OFFER_SLOTS
         let id = null;
-        for (let tt = t; tt >= 1 && !id; tt--) id = this.m.pool.roll(this.m.rngShop, { tier: tt, filter: fresh, extra: this.diyStockEntries() });
+        for (let tt = t; tt >= 1 && !id; tt--) id = this.m.poolFor(this).roll(this.m.rngShop, { tier: tt, filter: fresh, extra: this.diyStockEntries() });
         if (id) list.push(id);
       }
     }
@@ -251,7 +251,7 @@ export class PlayerAcquire {
    * 'item' under its `label` (the effect's name; player report #6 after 0.1.0). It lapses like pushRewardOffer's (`due`).
    */
   pushItemOffer(ids, { source = 'effect', tier = null, label = null, picks = null } = {}) {
-    const list = [...new Set(Array.isArray(ids) ? ids : [])].filter((id) => this.gd.item(id) && this.m.itemPool.canGain(id)).slice(0, MAX_OFFER_SLOTS);
+    const list = [...new Set(Array.isArray(ids) ? ids : [])].filter((id) => this.gd.item(id) && this.m.itemPoolFor(this).canGain(id)).slice(0, MAX_OFFER_SLOTS);
     if (!list.length) return null;
     const offer = { tier: Number.isInteger(tier) ? tier : null, source, label: typeof label === 'string' && label ? label : null, slots: list.map((id) => ({ kind: 'item', id, price: 0, sold: false })), due: this._tempDueNow() };
     if (Number.isInteger(picks) && picks > 1) offer.picks = Math.min(picks, offer.slots.length);
@@ -305,7 +305,7 @@ export class PlayerAcquire {
     // Only the fixed operator-gift families can overdraw. Several unrelated strategy grants also pass
     // requirePool:false; they must retain their stock limit (for example commercial packaging).
     const unlimitedGift = !requirePool && this.gd.isUnlimitedGiftItem(itemId);
-    const pool = this.m.itemPool;
+    const pool = this.m.itemPoolFor(this);
     const leftBefore = pool.left(itemId);
     const need = pool.need(itemId);
     if (!unlimitedGift && !displayed && !pool.canGain(itemId)) {
@@ -349,7 +349,7 @@ export class PlayerAcquire {
     const rec = this.gd.item(itemId);
     if (rec?.canFuse !== true || typeof rec.fuseWith !== 'string' || typeof rec.fuseResult !== 'string') return null;
     const result = this.gd.item(rec.fuseResult);
-    const pool = this.m?.itemPool;
+    const pool = this.m?.itemPoolFor(this);
     if (!result || result.itemType !== 'EQUIP' || !pool || !pool.canGain(result.id)) return null;
     return this._itemLocations(rec.fuseWith).find((loc) => !loc.piece.deferMerge) || null;
   }
@@ -409,7 +409,7 @@ export class PlayerAcquire {
    * @returns {boolean} true when one pair was combined
    */
   _fusePending() {
-    if (!this.m?.itemPool) return false;
+    if (!this.m?.itemPoolFor(this)) return false;
     const pending = [];
     const take = (p) => { if (p && p.kind === 'item' && p.pendingFusion && !p.deferMerge) pending.push(p); };
     for (const p of this.temp) take(p);
@@ -424,7 +424,7 @@ export class PlayerAcquire {
       }
       const result = this.gd.item(rec.fuseResult);
       if (!result || result.itemType !== 'EQUIP') { delete piece.pendingFusion; continue; }
-      if (!this.m.itemPool.canGain(result.id)) continue;
+      if (!this.m.itemPoolFor(this).canGain(result.id)) continue;
       const self = this.find(piece.uid);
       if (!self) continue;
       const partner = this._itemLocations(rec.fuseWith).find((loc) => loc.piece.uid !== piece.uid && !loc.piece.deferMerge);

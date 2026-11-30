@@ -6,6 +6,7 @@
 // Installed on Match.prototype by server/match/Match.js (a method container: never instantiated; `this` is the match).
 
 import { buildDeployMap } from '../board.js';
+import { createPoolGroups } from '../pool.js';
 
 export class MatchInfra {
   /** Run a callback with error isolation, then flush the views. */
@@ -93,6 +94,28 @@ export class MatchInfra {
 
   /** The strategy that plays a bot-controlled seat: its SP_BOT_STRATEGY_SEATS override, else the match's (#816 P1). */
   botFor(ps) { return this.seatBots[ps.seat] ?? this.bot; }
+
+  /** Fixed-group card pool of a player (this fork's 20-seat layer, D010/D028); falls back to the first group. */
+  poolFor(player) { return this.playerPools.get(typeof player === 'string' ? player : player?.playerId) || this._pool; }
+
+  /** The first group's shared pool — compatibility getter for code that predates the grouping (diagnostics / global draws). */
+  get pool() { return this._pool; }
+
+  /** The first group's item pool — compatibility getter for code that predates the grouping (itemPoolFor is exact). */
+  get itemPool() { return this.poolGroups[0]?.itemPool; }
+
+  /** Fixed-group equipment pool of a player (D029); falls back to the first group. */
+  itemPoolFor(player) {
+    const playerId = typeof player === 'string' ? player : player?.playerId;
+    return this.poolGroups.find((g) => g.playerIds.includes(playerId))?.itemPool || this.itemPool;
+  }
+
+  /** Rebuild the fixed-group card pools (重刷 / bond-group pick after the bans change, D010/D028/D029). */
+  rebuildPools(banned) {
+    this.poolGroups = createPoolGroups(this.gd, this.order, { banned });
+    this.playerPools = new Map(this.poolGroups.flatMap((g) => g.playerIds.map((id) => [id, g.pool])));
+    this._pool = this.poolGroups[0].pool;
+  }
 
   /** All acquisition paths share the regulation ban, including named rewards and grants outside the pool. */
   chessExcluded(rec) {

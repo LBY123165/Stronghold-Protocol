@@ -232,7 +232,7 @@ import { DataSource } from '../sim/simdata.js';
 import { createRng, deriveSeed } from '../sim/rng.js';
 import { GameData } from './gamedata.js';
 import { RealScheduler } from './scheduler.js';
-import { SharedPool, SharedItemPool, drawDisabledBonds } from './pool.js';
+import { SharedPool, SharedItemPool, createPoolGroups, drawDisabledBonds } from './pool.js';
 import { PlayerState } from './PlayerState.js';
 import { EffectDispatcher, getDefaultRegistry } from './effectsMeta.js';
 import { setupMatchWaves } from './waves.js';
@@ -485,8 +485,10 @@ export class Match {
     this.disabledBonds = bans.drawn;
     this.staticInactiveBonds = bans.staticOff;
     this.bannedChess = bans.banned;
-    this.pool = new SharedPool(this.gd, { banned: bans.banned });
-    this.itemPool = new SharedItemPool(this.gd, () => this.order);
+    this.poolGroups = createPoolGroups(this.gd, this.order, { banned: bans.banned });
+    this.playerPools = new Map(this.poolGroups.flatMap((g) => g.playerIds.map((id) => [id, g.pool])));
+    // Compatibility for single-pool diagnostics; player transactions use poolFor / ps.pool / ps.poolOf.
+    this._pool = this.poolGroups[0].pool;
     // Each human's 自选 stock uses the same exclusion rule (player/diy.js initDiyStock), without randomness.
     // A bring-limited season stocks nothing until 选择自编 confirms; diyBanned is still the bond-excluded slots.
     // Solo regulation's provisional stocks are rebuilt when its INFO_CHECK group choice settles.

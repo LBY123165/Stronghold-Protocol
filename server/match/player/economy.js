@@ -70,7 +70,7 @@ export class PlayerEconomy {
 
   _rollChessSlot() {
     // the slotted 自选 pieces join the draw once the 调度中心 reaches their slot's level (player/diy.js diyRollEntries)
-    const id = this.m.pool.roll(this.m.rngShop, { maxTier: this.shop.level, extra: this.diyRollEntries() });
+    const id = this.m.poolFor(this).roll(this.m.rngShop, { maxTier: this.shop.level, extra: this.diyRollEntries() });
     return id ? { kind: 'chess', id, basePrice: this.gd.chessPrice(id), frozen: false, sold: false } : null;
   }
 
@@ -84,7 +84,7 @@ export class PlayerEconomy {
       bias = new Set();
       for (const [id, st] of Object.entries(bonds)) if (st && st.active) bias.add(id);
     }
-    const id = this.m.pool.rollItem(this.m.rngShop, this.shop.level, this.m.itemPool, bias);
+    const id = this.m.poolFor(this).rollItem(this.m.rngShop, this.shop.level, this.m.itemPoolFor(this), bias);
     return id ? { kind: 'item', id, basePrice: this.gd.itemPrice(id), frozen: false, sold: false } : null;
   }
 
@@ -161,7 +161,7 @@ export class PlayerEconomy {
       const cur = this.shop.slots[i];
       if (cur && cur.frozen) continue;
       if (hasBond(cur)) continue;
-      const id = this.m.pool.roll(this.m.rngShop, {
+      const id = this.m.poolFor(this).roll(this.m.rngShop, {
         maxTier: this.shop.level,
         filter: (cid) => {
           const rec = this.gd.chess(cid);
