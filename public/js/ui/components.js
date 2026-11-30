@@ -1,13 +1,13 @@
 // Design-system components (Preact + htm, no build step). Styles live in css/components.css.
 //
 // Exports: html (bound htm), Icon, Button, Panel, MicroLabel, Chevrons, HexBadge, TierChip,
-// BondDisc, SevenSeg, Countdown, Modal, confirmDialog/alertDialog + DialogHost, Tooltip +
+// BondDisc + bondFrame, SevenSeg, Countdown, Modal, confirmDialog/alertDialog + DialogHost, Tooltip +
 // TooltipLayer, ProgressBar, Tabs, Spinner, AvatarFrame, PhaseBanner, ResultDialog, PingPill, DifficultyTag,
 // DifficultyIcon, TextField, UiHosts (mount once: dialogs + tooltips), useTicker, secondsLeft/hasDeadline,
 // roman(), doctorNo().
 //
 // Look: research 06 §11–§12 — near-black green-grey panels, 1px lines, mint accents, bracket
-// corners, hexagon badges, roman tier chips, bond discs with segmented rings, 7-segment countdown
+// corners, hexagon badges, roman tier chips, bond discs in the official rings, 7-segment countdown
 // (orange ≤10 s), chevron phase banners. Motion 150–250 ms. All sizes are rem (1rem = 100 design
 // px at 1920×1080, see css/theme.css).
 
@@ -16,9 +16,10 @@ import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } fro
 import htm from '../../vendor/htm.module.js';
 import { DIFFICULTY_NAMES, DIFFICULTY_COLORS } from '../../../shared/constants.js';
 import { t } from '../../../shared/i18n.js';
-import { matchClockNow, emergencyClockAt, useStore } from '../store.js';
+import { serverNow } from '../store.js';
 import { data, useData, localAsset } from '../data.js';
 import { uiUrl } from './assetUrls.js';
+import { bondPhased } from './gameLogic/bonds.js';
 
 /**
  * h() for htm with its static-subtree cache switched off. htm keeps the vnode it built for a fully static subtree in
@@ -48,9 +49,6 @@ export const ICONS = {
   crown: { d: 'M3 7l4.6 4.2L12 4l4.4 7.2L21 7l-1.8 10H4.8zM5 19h14v2H5z' },
   robot: { d: 'M11 2h2v3h4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4zM8.5 9.5a1.75 1.75 0 1 0 0 3.5 1.75 1.75 0 0 0 0-3.5zm7 0a1.75 1.75 0 1 0 0 3.5 1.75 1.75 0 0 0 0-3.5zM9 15v1.6h6V15zM1 10h2v5H1zm20 0h2v5h-2z', eo: true },
   copy: { d: 'M8 3h11v13h-2V5H8zM5 7h10v14H5zm2 2v10h6V9z', eo: true },
-  chat: { d: 'M3 3h18v14H8l-5 4zm2 2v11.8L7.3 15H19V5zm3 3h8v2H8zm0 4h6v2H8z', eo: true },
-  download: { d: 'M11 3h2v9.2l3.6-3.6L18 10l-6 6-6-6 1.4-1.4 3.6 3.6zM4 17h2v3h12v-3h2v5H4z' },
-  folder: { d: 'M2 5h8l2 2h10v14H2zm2 4v10h16V9h-9l-2-2H4z', eo: true },
   link: { d: 'M9 7H6.5a5 5 0 0 0 0 10H9v-2H6.5a3 3 0 0 1 0-6H9zm6 0h2.5a5 5 0 0 1 0 10H15v-2h2.5a3 3 0 0 0 0-6H15zM8 11h8v2H8z' },
   plus: { d: 'M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z' },
   minus: { d: 'M4 11h16v2H4z' },
@@ -203,54 +201,91 @@ export function tierChipUrl(t) {
  * Golden = elite (精锐) variant (gold glow).
  * @param {{ tier: number, golden?: boolean, size?: 'sm'|'md'|'lg', class?: string }} props
  */
-export function TierChip({ tier, golden = false, size = 'md', class: cls }) {
+export function TierChip({ tier, golden = false, size = 'md', class: cls, overlay = null, style = null }) {
   const n = Math.max(1, Math.min(6, Number(tier) | 0 || 1));
   const src = tierChipUrl(n);
   const [bad, setBad] = useState(null);
   const img = !!src && bad !== src;
-  return html`<span class=${cx('tier', `tier--${n}`, `tier--${size}`, golden && 'tier--golden', img && 'tier--img', cls)} aria-label=${t('{tier}阶', { tier: n })}>
+  return html`<span class=${cx('tier', `tier--${n}`, `tier--${size}`, golden && 'tier--golden', img && 'tier--img', cls)} style=${style} aria-label=${t('{tier}阶', { tier: n })}>
     ${img ? html`<img src=${src} alt="" draggable=${false} onError=${() => setBad(src)} />` : roman(n)}
+    ${overlay}
   </span>`;
 }
 
 /**
- * Bond disc: round glyph disc with segmented tier ring, stack count and name.
- * @param {{ name?: string, icon?: string, count?: number, layers?: number, tier?: number, maxTier?: number,
- *   active?: boolean, disabled?: boolean, layersDisabled?: boolean, size?: 'sm'|'md'|'lg', showName?: boolean,
- *   onClick?: Function, class?: string, title?: string }} props
+ * The official bond board sprite a disc draws (`bondBoardIcon/<key>`), and whether it is one of the 77-unit sprites with
+ * the glow (1_1 and the full N_N; the others are 65 units).
+ * An active bond (not disabled) draws a full, lit ring at every tier; the disc never shows the tier. Which ring depends on
+ * the version (`phased`: gameLogic bondPhased):
+ * - 规程 (phased): the unbroken 1_1. In the official screenshot (PR #923 comment, round 11) the strip's 灵巧 Ⅱ, 精准 Ⅰ,
+ *   不屈 Ⅱ and 绝技 Ⅰ have the same centre and the same unbroken ring (§37.340); the numeral above it is the phase level
+ *   (§37.341).
+ * - the 盟约 periods: N_N, N = the bond's first threshold (1 → 1_1, so 调和 and 独行 too), split into N segments at every
+ *   tier — 维多利亚 [3,6] at 7 members wears 3_3, 迅捷 [2] wears 2_2 (§37.342; recordings of all four periods, e.g.
+ *   BV1yyC9BPEXV 1600 s, BV1X6wRzhEVU 840 s). No numeral there.
+ * `split` overrides that choice for one disc: the bond popup's header disc passes true, so an active 规程 bond wears N_N
+ * there too — in the same official 规程 screenshot the open 不屈 card ([2,3], 3 members) draws 2_2 while its strip disc is
+ * unbroken (§37.342 review). The strip, the briefing and the banned groups keep the version's rule.
+ * The segmented N_k rings are the member count toward activation (inactive progress: k of N members); disabled
+ * (本局禁用) or no count → 1_0. N is at most 4 (the sprites stop at 4_4; no official bond starts higher).
+ * @param {{ active?: boolean, disabled?: boolean, members?: number, minCount?: number, phased?: boolean, split?: boolean }} [props]
+ *   split: the lit ring is N_N by the first threshold (default: a 盟约 period, !phased)
+ * @returns {{ key: string, lit: boolean, progress: boolean, filled: number, full: boolean }}
+ */
+export function bondFrame({ active = false, disabled = false, members = 0, minCount = 0, phased = false, split = !phased } = {}) {
+  const lit = !!active && !disabled;
+  const progress = !active && !disabled && minCount > 0;
+  const n = Math.max(1, Math.min(4, minCount | 0 || 1));
+  const filled = progress ? Math.max(0, Math.min(n, members | 0)) : 0;
+  const key = lit ? (split ? `${n}_${n}` : '1_1') : progress ? `${n}_${Math.max(1, filled)}` : '1_0';
+  return { key: `bondBoardIcon/${key}`, lit, progress, filled, full: lit || (progress && filled === n) };
+}
+
+/**
+ * Bond disc: round glyph disc in the official ring (full once active, member progress before it: bondFrame), stack
+ * count and name.
+ * @param {{ name?: string, icon?: string, count?: number, layers?: number, members?: number, minCount?: number,
+ *   tier?: number, active?: boolean, disabled?: boolean, layersDisabled?: boolean, size?: 'sm'|'md'|'lg',
+ *   showName?: boolean, onClick?: Function, class?: string, title?: string, cross?: boolean, tag?: any, phased?: boolean,
+ *   split?: boolean }} props
+ *   minCount: the bond's first threshold (the progress segments, and the lit ring's in a 盟约 period); tier: the reached
+ *   tier, kept on the element as data-tier (the ring does not show it; in 规程 the bond strip draws the official phase
+ *   level above the disc: bondStrip BondStage, §37.341; the 盟约 periods draw no numeral, §37.342); cross: the red ✕
+ *   corner (default: when disabled); tag: a corner mark drawn in its place, on the disc's box (the briefing's official
+ *   阵容不完整 corner, ui/matchInfo.js BondLackTag); phased: the version's ring rule (default: the loaded config,
+ *   gameLogic bondPhased); split: the lit ring N_N by the first threshold whatever the version (bondFrame; the bond
+ *   popup's header disc)
  */
 export function BondDisc({
-  name = '', icon, count, layers, tier = 0, maxTier = 3, active = false, disabled = false, layersDisabled = false,
-  size = 'md', showName = true, onClick, class: cls, title,
+  name = '', icon, count, layers, members = 0, minCount = 0, tier = 0, active = false, disabled = false, layersDisabled = false,
+  size = 'md', showName = true, onClick, class: cls, title, cross = disabled, tag = null, phased = bondPhased(data.get('config')),
+  split = !phased,
 }) {
   // Remember which URL failed (a per-URL flag can't race a reset effect).
   const [badSrc, setBadSrc] = useState(null);
   const imgOk = !!icon && badSrc !== icon;
-  const n = Math.max(1, Math.min(8, maxTier | 0 || 3));
-  const filled = Math.max(0, Math.min(n, tier | 0));
-  const R = 46;
-  const C = 2 * Math.PI * R;
-  const gap = n > 1 ? 5 : 0;
-  const seg = C / n - gap;
+  const { key, lit, progress, filled, full } = bondFrame({ active, disabled, members, minCount, phased, split });
+  const [badFrame, setBadFrame] = useState(null);
+  const frameUrl = uiUrl(data.get('assets'), key);
+  const frame = badFrame === frameUrl ? null : frameUrl;
+  // one sprite draws the ring and, enlarged (bond.css .bond__core::before), the centre plate: 1_1's centre is lit
+  const frameStyle = `--bond-frame: ${frame ? `url("${frame}")` : 'none'}; --bond-frame-size: calc(var(--disc) * ${full ? .815 / .52 : .688 / .52})`;
   const stack = layers ?? count;
   const glyph = (name || '?').trim().charAt(0) || '?';
   const Tag = onClick ? 'button' : 'div';
   return html`<${Tag} type=${onClick ? 'button' : undefined}
-      class=${cx('bond', `bond--${size}`, active && 'is-active', disabled && 'is-disabled', layersDisabled && 'is-frozen', onClick && 'is-clickable', cls)}
-      onClick=${onClick} title=${title || name}>
+      class=${cx('bond', 'is-sprite', !frame && 'is-frame-missing', full && 'is-full', progress && !filled && 'is-empty-progress', `bond--${size}`, active && 'is-active', disabled && 'is-disabled', layersDisabled && 'is-frozen', onClick && 'is-clickable', cls)}
+      style=${frameStyle} onClick=${onClick} title=${title || name} data-tier=${lit && tier > 0 ? tier : undefined}>
     <span class="bond__disc">
-      <svg class="bond__ring" viewBox="-50 -50 100 100" aria-hidden="true">
-        ${Array.from({ length: n }, (_, i) => html`<circle key=${i} r=${R}
-          class=${i < filled ? 'on' : 'off'} stroke-dasharray=${`${seg} ${C - seg}`}
-          stroke-dashoffset=${-(i * C) / n - gap / 2} transform="rotate(-90)" />`)}
-      </svg>
+      ${frame ? html`<img src=${frame} alt="" hidden onError=${() => setBadFrame(frame)} />` : null}
       <span class="bond__core">
         ${imgOk
           ? html`<img class="bond__icon" src=${icon} alt="" draggable=${false} onError=${() => setBadSrc(icon)} />`
           : html`<span class="bond__glyph">${glyph}</span>`}
       </span>
       ${stack != null ? html`<span class="bond__count">${stack}</span>` : null}
-      ${disabled ? html`<span class="bond__ban" aria-label=${t('禁用')}><${Icon} name="close" /></span>` : null}
+      ${cross ? html`<span class="bond__ban" aria-label=${t('禁用')}><${Icon} name="close" /></span>` : null}
+      ${tag}
     </span>
     ${showName && name ? html`<span class="bond__name">${name}</span>` : null}
   <//>`;
@@ -351,7 +386,7 @@ export const hasDeadline = (deadline) => Number.isFinite(deadline) && deadline >
  */
 export function secondsLeft(deadline) {
   if (!hasDeadline(deadline)) return null;
-  return Math.max(0, Math.ceil((deadline - matchClockNow()) / 1000));
+  return Math.max(0, Math.ceil((deadline - serverNow()) / 1000));
 }
 
 /**
@@ -364,9 +399,8 @@ export function secondsLeft(deadline) {
  *   deadline: server epoch ms (live); seconds: static value (overrides deadline); total: seconds for the gauge.
  */
 export function Countdown({ deadline, seconds, total, warnAt = 10, label = 'COUNTDOWN', size = 'md', gauge = true, onExpire, class: cls }) {
-  const emergencyAt = useStore(emergencyClockAt);
   const live = seconds == null && hasDeadline(deadline);
-  useTicker(live && emergencyAt == null ? 200 : 0);
+  useTicker(live ? 200 : 0);
   const remain = seconds != null && Number.isFinite(Number(seconds)) ? Math.max(0, Math.floor(Number(seconds))) : live ? secondsLeft(deadline) : null;
   const warn = remain != null && remain <= warnAt;
   const text = remain == null ? '--' : String(Math.min(999, remain)).padStart(2, '0');
@@ -375,7 +409,7 @@ export function Countdown({ deadline, seconds, total, warnAt = 10, label = 'COUN
 
   const expiredFor = useRef(null);
   useEffect(() => {
-    if (!onExpire || !live || emergencyAt != null) return;
+    if (!onExpire || !live) return;
     if (remain === 0 && expiredFor.current !== deadline) {
       expiredFor.current = deadline;
       onExpire();
@@ -400,22 +434,16 @@ export function Countdown({ deadline, seconds, total, warnAt = 10, label = 'COUN
 const modalStack = []; // open modals, topmost last: only the topmost handles keyboard focus / Escape
 
 /**
- * Modal dialog (declarative). Esc / backdrop click call onClose.
- * @param {{ open: boolean, title?: any, micro?: string, tone?: string, onClose?: Function, actions?: any,
- *   width?: string, closeOnBackdrop?: boolean, class?: string, veilClass?: string, children?: any }} props
- * `veilClass` styles the backdrop itself (e.g. a dialog that dims the field without blurring it).
+ * Share keyboard/focus ownership between Modal and custom cards using the same stack.
+ * @param {boolean} open @param {Function} onClose @param {{ current: any }} boxRef
  */
-export function Modal({ open, title, micro, tone = 'mint', onClose, actions, width, closeOnBackdrop = true, class: cls, veilClass, children }) {
-  const boxRef = useRef(null);
+export function useModalFocus(open, onClose, boxRef) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useLayoutEffect(() => {
     if (!open) return undefined;
     const token = {};
     modalStack.push(token);
-    // A modal opened while the portrait rotate hint is up stays usable (announcement close, settings, …). The hint
-    // returns as soon as the last modal closes; `modalStack` already counts nested dialogs.
-    if (typeof document !== 'undefined') document.documentElement.classList.add('sp-modal-open');
     const prevFocus = typeof document !== 'undefined' ? document.activeElement : null;
     const box = boxRef.current;
     // The independent guide can open above SettingsModal (its z-index is higher than --z-modal).
@@ -454,10 +482,20 @@ export function Modal({ open, title, micro, tone = 'mint', onClose, actions, wid
       window.removeEventListener('focusin', onFocus);
       const i = modalStack.indexOf(token);
       if (i >= 0) modalStack.splice(i, 1);
-      if (typeof document !== 'undefined' && !modalStack.length) document.documentElement.classList.remove('sp-modal-open');
       prevFocus?.focus?.();
     };
   }, [open]);
+}
+
+/**
+ * Modal dialog (declarative). Esc / backdrop click call onClose.
+ * @param {{ open: boolean, title?: any, micro?: string, tone?: string, onClose?: Function, actions?: any,
+ *   width?: string, closeOnBackdrop?: boolean, class?: string, veilClass?: string, children?: any }} props
+ * `veilClass` styles the backdrop itself (e.g. a dialog that dims the field without blurring it).
+ */
+export function Modal({ open, title, micro, tone = 'mint', onClose, actions, width, closeOnBackdrop = true, class: cls, veilClass, children }) {
+  const boxRef = useRef(null);
+  useModalFocus(open, onClose, boxRef);
   if (!open) return null;
   return html`<div class=${cx('modal', veilClass)} role="presentation"
       onMouseDown=${(e) => { if (closeOnBackdrop && e.target === e.currentTarget && onClose) onClose(); }}>
@@ -853,10 +891,11 @@ export function AvatarFrame({ name = '', src, size = 'md', seat = 0, host, bot, 
 /**
  * Chevron phase banner (full-width strip that wipes in horizontally).
  * @param {{ title: any, sub?: any, micro?: string, tone?: 'mint'|'orange'|'red'|'gold'|'ice', mode?: 'overlay'|'inline',
- *   duration?: number, onDone?: Function, class?: string }} props
+ *   duration?: number, onDone?: Function, class?: string, banner?: string|null }} props
  *   mode 'overlay' = fixed over the screen; duration (ms) > 0 auto-hides then calls onDone. Re-key to replay.
+ *   `banner` is a theme plate id (docs/THEMES.md). Absent, the plate is the built-in art.
  */
-export function PhaseBanner({ title, sub, micro, tone = 'mint', mode = 'inline', duration = 0, onDone, class: cls }) {
+export function PhaseBanner({ title, sub, micro, tone = 'mint', mode = 'inline', duration = 0, onDone, class: cls, banner = null }) {
   const [leaving, setLeaving] = useState(false);
   const [gone, setGone] = useState(false);
   useEffect(() => {
@@ -866,7 +905,7 @@ export function PhaseBanner({ title, sub, micro, tone = 'mint', mode = 'inline',
     return () => { clearTimeout(t1); clearTimeout(t2); };
   }, [duration]);
   if (gone) return null;
-  return html`<div class=${cx('pbanner', `pbanner--${tone}`, `pbanner--${mode}`, leaving && 'is-leaving', cls)} role="status" aria-live="polite">
+  return html`<div class=${cx('pbanner', `pbanner--${tone}`, `pbanner--${mode}`, leaving && 'is-leaving', cls)} role="status" aria-live="polite" data-banner=${banner || undefined}>
     <div class="pbanner__band">
       <${Chevrons} count=${4} tone=${tone} class="pbanner__chev pbanner__chev--l" />
       <div class="pbanner__text">
@@ -884,10 +923,11 @@ export function PhaseBanner({ title, sub, micro, tone = 'mint', mode = 'inline',
  * a centred framed plate — tone-coloured frame and corner ticks, chevrons either side of the title — that opens, holds
  * `duration` ms and closes by itself. Purely presentational: ui/gameLogic/phases.js (roundResultBox / uniteResultBox /
  * battleResultBox) picks the words, screens/game.js the moment (SETTLE). `pointer-events: none`: it never takes a click.
- * @param {{ title: any, sub?: any, micro?: string, tone?: 'mint'|'orange'|'red', duration?: number, onDone?: Function }} props
+ * @param {{ title: any, sub?: any, micro?: string, tone?: 'mint'|'orange'|'red', duration?: number, onDone?: Function, perfect?: boolean }} props
  *   duration (ms) > 0 auto-hides then calls onDone. Re-key to replay.
+ *   `perfect` is the 全员无伤 box (tone mint). A theme may paint a different picture there; the words stay.
  */
-export function ResultDialog({ title, sub, micro, tone = 'mint', duration = 2800, onDone }) {
+export function ResultDialog({ title, sub, micro, tone = 'mint', duration = 2800, onDone, perfect = false }) {
   const [leaving, setLeaving] = useState(false);
   const [gone, setGone] = useState(false);
   useEffect(() => {
@@ -897,7 +937,7 @@ export function ResultDialog({ title, sub, micro, tone = 'mint', duration = 2800
     return () => { clearTimeout(t1); clearTimeout(t2); };
   }, [duration]);
   if (gone) return null;
-  return html`<div class=${cx('rdialog', `rdialog--${tone}`, leaving && 'is-leaving')} role="status" aria-live="polite">
+  return html`<div class=${cx('rdialog', `rdialog--${tone}`, leaving && 'is-leaving')} role="status" aria-live="polite" data-banner="battleEnd" data-perfect=${perfect ? '1' : undefined}>
     <div class="rdialog__box">
       <span class="rdialog__tick rdialog__tick--tl"></span><span class="rdialog__tick rdialog__tick--tr"></span>
       <span class="rdialog__tick rdialog__tick--bl"></span><span class="rdialog__tick rdialog__tick--br"></span>
@@ -959,11 +999,12 @@ export function DifficultyIcon({ difficulty, class: cls }) {
 }
 
 /**
- * Difficulty tag: coloured glyph + name (标准/险境/绝境/终极模拟).
- * @param {{ difficulty: string, size?: 'sm'|'md'|'lg', class?: string, code?: string }} props
+ * Difficulty tag: coloured glyph + name (标准/险境/绝境/终极模拟); `name` replaces the difficulty's name (a laddered mode's
+ * own: 规程等级 n, 极速模拟).
+ * @param {{ difficulty: string, size?: 'sm'|'md'|'lg', class?: string, code?: string, name?: string | null }} props
  */
-export function DifficultyTag({ difficulty, size = 'md', class: cls, code }) {
-  const name = DIFFICULTY_NAMES[difficulty] ? t(DIFFICULTY_NAMES[difficulty]) : difficulty || '—';
+export function DifficultyTag({ difficulty, size = 'md', class: cls, code, name: own = null }) {
+  const name = own || (DIFFICULTY_NAMES[difficulty] ? t(DIFFICULTY_NAMES[difficulty]) : difficulty || '—');
   const color = DIFFICULTY_COLORS[difficulty] || 'var(--text-lo)';
   return html`<span class=${cx('dtag', `dtag--${size}`, cls)} style=${`--d-color:${color}`}>
     <${DifficultyIcon} difficulty=${difficulty} class="dtag__icon" />

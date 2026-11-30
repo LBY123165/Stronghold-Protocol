@@ -89,22 +89,22 @@ export class MatchClientCombat {
     for (const pid of f.players) {
       if (pid === exclude || (f.demoted && f.demoted.has(pid))) continue;
       const ps = this.players.get(pid);
-      if (!ps || ps.isBot || ps.left) continue;
-      // a handed-over seat is simulated by its controller, but only while that controller shows this seat
-      const controller = ps.controlledBy ? this.players.get(ps.controlledBy) : null;
-      const actor = ps.connected ? ps : controller;
-      if (!actor || actor.isBot || actor.left || !actor.connected) continue;
-      if ((actor.activeSeat || actor.playerId) !== ps.playerId) continue;
+      if (!ps || ps.isBot || ps.left || !ps.connected) continue;
       if (!best || ps.seat < best.seat) best = ps;
     }
     return best ? best.playerId : null;
   }
 
-  /** b.start of a field for one recipient (`watch`: not a player of the field). */
+  /**
+   * b.start of a field for one recipient (`watch`: not a player of the field). Whoever is not one of the field's players
+   * — a spectator seat, an eliminated player, a living teammate watching from another field (PR #971) — gets the spec
+   * without the players' funds (_spectatorSpec); everything a battle reads stays, so the replica plays the same battle.
+   */
   _startMsg(f, pid, { watch = false } = {}) {
+    const outsider = this.spectators.has(pid) || !(Array.isArray(f.players) && f.players.includes(pid));
     return {
       t: 'b.start', battleId: f.battleId, fieldId: f.fieldId, kind: f.kind,
-      spec: this.spectators.has(pid) ? this._spectatorSpec(f) : f.spec,
+      spec: outsider ? this._spectatorSpec(f) : f.spec,
       authoritative: !!(!f.done && !f.verifyJob && f.mode === 'client' && f.authority === pid && !watch),
       startAt: f.startAt, serverNow: this.sched.now(), elapsed: Math.round(this._fieldElapsed(f) * 1000) / 1000,
       speed: this.gameSpeed, watch: !!watch, done: !!f.done,
@@ -113,7 +113,7 @@ export class MatchClientCombat {
 
   _sendStart(pid, f, opts = {}) {
     const ps = this.players.get(pid) || this.spectators.get(pid);
-    if (!this.canReceive(ps)) return false;
+    if (!ps || ps.isBot || ps.left || !ps.connected) return false;
     return this.sendTo(pid, this._startMsg(f, pid, opts));
   }
 
@@ -145,7 +145,7 @@ export class MatchClientCombat {
     if (f.verifyJob) return;
     const lim = f.spec.timeLimit > 0 ? f.spec.timeLimit : 60;
     const at = f.startAt + Math.round((lim / this.gameSpeed) * 1000) + RESULT_GRACE_MS;
-    f.deadlineTimer = this.later(Math.max(0, at - this.sched.gameNow()), () => {
+    f.deadlineTimer = this.later(Math.max(0, at - this.sched.now()), () => {
       f.deadlineTimer = null;
       if (f.done || f.mode !== 'client') return;
       this._runOnServer(f, 'timeout');
@@ -158,7 +158,7 @@ export class MatchClientCombat {
     if (f.done || f.result == null) return;
     if (this.paused) { f.rearmRelease = true; return; }
     const doneAt = f.startAt + Math.round(((f.endGt || 0) / this.gameSpeed) * 1000);
-    const wait = this.sched.instant ? 0 : Math.max(0, doneAt - this.sched.gameNow());
+    const wait = this.sched.instant ? 0 : Math.max(0, doneAt - this.sched.now());
     f.doneTimer = this.later(wait, () => { f.doneTimer = null; this._fieldDone(f); });
   }
 
@@ -238,7 +238,6 @@ export class MatchClientCombat {
   }
 
   _maybeFieldsDone() {
-    if (this.emergencyFrozen) return;
     if (!this.fields.length || this.fields.some((f) => f.cc && !f.done)) return;
     if (!this.fields.every((f) => f.cc)) return;
     if (this.phase === PHASE.COMBAT) this._finishCombat((f) => f.result);

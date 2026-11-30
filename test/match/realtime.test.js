@@ -57,18 +57,6 @@ async function drive(c, opts) {
   try { await driveLoop(c, opts); } catch (e) { abort = true; throw e; }
 }
 
-/**
- * g.band band_bldsk on the client's turn. A pick that loses the race against a skip's re-order (NOT_YOUR_TURN) is not
- * counted and retried on the next turn frame — only a refused pick (队友已选, the turn's default then applies) or a real
- * timeout counts toward the "drafted a band (or its turn timed out)" assertion.
- */
-async function pickBand(c, stats, key, done) {
-  const r = await c.request({ t: 'g.band', bandId: 'band_bldsk' });
-  if (r.t === 'ok') stats.bands++;
-  else if (r.t === 'error' && r.code === 'NOT_YOUR_TURN') done.delete(key);
-  else stats.bandTimeouts++;
-}
-
 async function driveLoop(c, { skipOnce = false, until, stats }) {
   const done = new Set();
   let skipped = !skipOnce;
@@ -82,25 +70,22 @@ async function driveLoop(c, { skipOnce = false, until, stats }) {
     if (pub.phase === 'INFO_CHECK' && !done.has('info')) {
       done.add('info');
       assert.equal((await c.request({ t: 'g.infoReady' })).t, 'ok');
-    // the fixed-on capacity branch re-prioritizes the order after every skip (a skip passes to the other manual human and
-    // can restore the drawn order): the dedupe key carries whether this client has skipped already, and the turn gate
-    // checks the player's own pick, so a restored order still gets its pick instead of only the timeout default
-    } else if (pub.phase === 'BAND_DRAFT' && pub.draft && pub.draft.turn === c.id && !pub.draft.picks[c.id]) {
-      const key = `band:${pub.draft.order.join()}:${skipped ? 'pick' : 'skip'}`;
+    } else if (pub.phase === 'BAND_DRAFT' && pub.draft && pub.draft.turn === c.id) {
+      const key = `band:${pub.draft.order.join()}`;
       if (done.has(key)) continue;
       done.add(key);
       const last = pub.draft.order.indexOf(c.id) === pub.draft.order.length - 1;
       if (!skipped && !last) {
         skipped = true;
         const r = await c.request({ t: 'g.bandSkip' });
-        // a slow client may lose its (scaled) turn to the timer before the skip arrives; with no manual teammate behind
-        // (the other human already picked, disconnected or departed) the skip is refused and the client picks instead
+        // a slow client may lose its (scaled) turn to the timer before the skip arrives
         if (r.t === 'ok') stats.skips++;
-        else if (r.t === 'error' && r.code === 'BAD_TARGET') await pickBand(c, stats, key, done);
         else assert.ok(['NOT_YOUR_TURN', 'ALREADY'].includes(r.code), `bandSkip: ${JSON.stringify(r)}`);
         stats.skipTries++;
       } else {
-        await pickBand(c, stats, key, done);
+        const r = await c.request({ t: 'g.band', bandId: 'band_bldsk' });
+        if (r.t === 'ok') stats.bands++;
+        else stats.bandTimeouts++;
       }
     } else if (pub.phase === 'SP_DRAFT' && pub.sp && pub.sp.turn === c.id) {
       const key = `sp:${pub.round}`;
@@ -157,7 +142,11 @@ async function prep(c, stats) {
     let placed = false;
     for (const [r, col] of TILES) {
       if (taken.has(`${r},${col}`)) continue;
-      const res = await c.request({ t: 'g.move', uid: piece.uid, to: { area: 'board', row: r, col } });
+      const move = () => c.request({ t: 'g.move', uid: piece.uid, to: { area: 'board', row: r, col } });
+      let res = await move();
+      // walking the whole tile list for a piece with few legal tiles can drain the socket's token bucket (40 msg/s):
+      // like the real client, wait and send the same move again
+      for (let k = 0; k < 5 && res.t === 'error' && res.code === 'RATE'; k++) { await delay(250); res = await move(); }
       if (res.t === 'ok') { placed = true; stats.placed++; break; }
       assert.equal(res.code, 'BAD_TILE', `g.move: ${JSON.stringify(res)}`);
     }
@@ -193,6 +182,12 @@ test('real-time co-op over websockets with the real simulation: 2 humans + 2 AI 
     drive(a, { skipOnce: true, until: () => reached(a), stats: stats.a }),
     drive(b, { skipOnce: true, until: () => reached(b), stats: stats.b }),
   ]);
+  // the humans ready in round 4's prep too: when everyone is ready the server starts round 4's combat at once, and a
+  // loop can still stop on PREP (m.public is throttled, b.start is not) while its own battle has started but not reported
+  // (CI 10-31; 1 of 32 runs under load here). The instant-paced client sim reports on its next timer turn (97 ms then)
+  const unreported = (c) => c.log.some((x) => x.t === 'b.start' && x.fieldId === `n:${c.id}` && x.authoritative && !c.sim.log.some((y) => y.t === 'b.result' && y.battleId === x.battleId));
+  const settleAt = Date.now() + 5000;
+  while (Date.now() < settleAt && [a, b].some(unreported)) await delay(20);
   const m = RealtimeMatch.last;
   assert.ok(m, 'the lobby built the match');
   for (const c of [a, b]) {
@@ -243,9 +238,14 @@ test('real-time co-op over websockets with the real simulation: 2 humans + 2 AI 
   // the AI teammates played too (bought, placed, readied every prep)
   for (const ps of m.order.filter((p) => p.isBot && p.alive)) assert.ok(ps.deployCount >= 3, `${ps.playerId} deployed ${ps.deployCount}`);
 
-  // both humans leave: the match ends as abandoned exactly once and the room returns to the lobby
-  assert.equal((await a.request({ t: 'g.leave' })).t, 'ok');
-  assert.equal((await b.request({ t: 'g.leave' })).t, 'ok');
+  // both humans leave: the match ends as abandoned exactly once and the room returns to the lobby. The last prep's tile
+  // walk can leave a socket's token bucket nearly empty (Bravo's, measured 15-27 of 40 at the loops' end): like the move
+  // above, a leave refused by the rate limit is sent again, and any other refusal shows its reply
+  for (const c of [a, b]) {
+    let res = await c.request({ t: 'g.leave' });
+    for (let k = 0; k < 5 && res.t === 'error' && res.code === 'RATE'; k++) { await delay(250); res = await c.request({ t: 'g.leave' }); }
+    assert.equal(res.t, 'ok', `${c.id} g.leave: ${JSON.stringify(res)}`);
+  }
   await delay(50);
   assert.equal(m.ended, true);
   assert.equal(m.outcome.reason, 'abandoned');

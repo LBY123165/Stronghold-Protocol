@@ -1,0 +1,18 @@
+import { startServer } from '../server/index.js';
+import { TestClient } from '../test/helpers/wsClient.js';
+const server = await startServer({ port: 0, host: '127.0.0.1', quiet: true, seedFn: () => 123 });
+const c = await TestClient.connect(`ws://127.0.0.1:${server.port}/ws`, { timeout: 8000 });
+const hello = await c.hello('R1P1');
+console.log('hello ok');
+const r = await c.request({ t: 'room.create', mode: 'coop', difficulty: 'HARD', capacity: 20 });
+console.log('create:', r.t, r.error || '');
+const state = await c.waitFor('room.state');
+console.log('room code', state.code);
+const room = server.lobby.getRoom(state.code);
+console.log('room.version =', room.version, ' mode =', room.mode, ' capacity =', room.capacity);
+const start = await c.request({ t: 'room.start' });
+console.log('start:', start.t, start.error || '');
+await new Promise(r => setTimeout(r, 1500));
+console.log('room.match =', !!room.match, ' phase =', room.match?.phase);
+console.log('room.matchCtx =', !!room.matchCtx);
+process.exit(0);

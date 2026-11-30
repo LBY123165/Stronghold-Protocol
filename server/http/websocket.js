@@ -17,24 +17,21 @@ export const WS_MAX_PAYLOAD = 64 * 1024;
 
 /**
  * permessage-deflate (RFC 7692) for the JSON text frames. A message from 1 KB up (m.public, m.private, b.start, welcome
- * …) is compressed with a 32 KB window (serverMaxWindowBits 15) and zlib memLevel 7, and the window is KEPT from one
+ * …) is compressed with an 8 KB window (serverMaxWindowBits 13) and zlib memLevel 7, and the window is KEPT from one
  * message to the next (context takeover, the ws default: the extension's `server_no_context_takeover` is not
  * negotiated) — the views repeat most of their keys and values (bonds, players, shop), so a frame costs a fraction of
- * its standalone deflate. The window must hold a whole public view: this fork's rooms seat 20 players, so one
- * m.public is about 20 KB of text, and a 13-bit (8 KB) window could not keep even one of them — the retained dictionary
- * would have to be rebuilt from the middle of a frame and the cross-frame delta that a 20-seat room depends on would be
- * lost. Retaining it is the difference between a smooth game and a multi-second control backlog on a constrained link
- * (measured in test/wire-pressure.test.js: 84 sockets over a shared 0.8 Mbps link, 150 MB of JSON views → 711 KB on the
- * wire, p95 control RTT under 2 s). The inbound side keeps no context (clientNoContextTakeover), so a connection costs
- * one window, not two. A connection that negotiates no extension, or one that caps the server window below ours, gets
- * plain frames. Context takeover is negotiated per connection and reset with it: a client that offers
- * `server_no_context_takeover` keeps getting standalone messages.
+ * its standalone deflate. A 4-player match's frames (3,339 KiB of payload, 1,127 frames, one client's stream, measured
+ * over a real ws round trip): 809 KiB on the wire with per-message deflate and a 2 KB window, 284 KiB with the context
+ * kept — a window of 15 would reach about 160 KiB at about 140 KiB more zlib state per connection, so 13 is the balance
+ * (about 105 KiB of zlib state per connection); smaller frames (pong, ok) go out as they are. A connection that
+ * negotiates no extension, or one that caps the server window below ours, gets plain frames. Context takeover is
+ * negotiated per connection and reset with it: a client that offers `server_no_context_takeover` keeps getting
+ * standalone messages.
  */
 export const WS_DEFLATE = Object.freeze({
   threshold: 1024,
-  clientNoContextTakeover: true,
-  serverMaxWindowBits: 15, concurrencyLimit: 4,
-  zlibDeflateOptions: Object.freeze({ level: 6, memLevel: 7 }),
+  serverMaxWindowBits: 13,
+  zlibDeflateOptions: Object.freeze({ memLevel: 7 }),
 });
 
 /**
@@ -70,12 +67,12 @@ function perNetwork(n) { return n > 0 ? n : 'unlimited'; }
  *   gameplay plugins plays in (DESIGN §32.6), the official versions and their match hosts (DESIGN §35.23)
  * @returns {{ registry: SessionRegistry, lobby: Lobby, network: Network }}
  */
-export function createSessionStack(opts, { data, log, content = null, plugins = null, hosts = null, versions = null, versionHosts = null, simPool = null, onebot = null }) {
+export function createSessionStack(opts, { data, log, content = null, plugins = null, hosts = null, versions = null, versionHosts = null, simPool = null }) {
   const netOptions = netOptionsFrom(opts, log);
   const registry = new SessionRegistry({ reconnectWindowMs: netOptions.reconnectWindowMs ?? NET_DEFAULTS.reconnectWindowMs });
   const lobbyOptions = lobbyOptionsFrom(opts, log);
-  const lobby = new Lobby({ registry, log, MatchClass: opts.MatchClass, getData: () => data, seedFn: opts.seedFn, content, plugins, hosts, versions, versionHosts, simPool, onebot, options: lobbyOptions });
-  const network = new Network({ registry, handler: lobby, log, options: netOptions, accounts: opts.accounts || null });
+  const lobby = new Lobby({ registry, log, MatchClass: opts.MatchClass, getData: () => data, seedFn: opts.seedFn, content, plugins, hosts, versions, versionHosts, simPool, options: lobbyOptions });
+  const network = new Network({ registry, handler: lobby, log, options: netOptions });
   // The caps in effect, printed once when the stack is built, so the deploy log states the configuration the server is
   // actually running with. A global cap of 0 is printed as 0 (it rejects every room / socket); a per-network 0 is
   // printed as "unlimited". `log` is the quiet-aware logger, so a test server stays silent.
@@ -130,15 +127,11 @@ function applySendThreshold(ws) {
 /**
  * Serve the WebSocket endpoint /ws on `server` (its 'upgrade' event).
  * @param {import('node:http').Server} server
- * @param {{ network: Network, log: object, traffic?: ReturnType<typeof import('./traffic.js').createTrafficCounter>,
- *   extraUpgrade?: (req: any, parts: { rawPath: string, query: string } | null, socket: any, head: any) => boolean }} deps
- *   extraUpgrade: another WS endpoint on this server's port (server/onebot.js reverse mode, /onebot/ws): called first;
- *   when it returns true the request was answered and /ws logic skips.
+ * @param {{ network: Network, log: object, traffic?: ReturnType<typeof import('./traffic.js').createTrafficCounter> }} deps
  * @returns {WebSocketServer}
  */
-export function attachWebSocket(server, { network, log, traffic = null, extraUpgrade = null }) {
-  const compression = process.env.SP_WS_DEFLATE === '0' ? false : { ...WS_DEFLATE };
-  const wss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD, perMessageDeflate: compression, clientTracking: false });
+export function attachWebSocket(server, { network, log, traffic = null }) {
+  const wss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD, perMessageDeflate: { ...WS_DEFLATE }, clientTracking: false });
   wss.on('connection', (ws, req) => {
     applySendThreshold(ws);
     if (traffic) meterSocket(ws, req, traffic);
@@ -149,7 +142,6 @@ export function attachWebSocket(server, { network, log, traffic = null, extraUpg
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => {});
     const parts = splitUrl(req.url || '/');
-    if (extraUpgrade && extraUpgrade(req, parts, socket, head)) return;
     const reject = (status, text) => {
       try { socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); } catch { socket.destroy(); }
     };

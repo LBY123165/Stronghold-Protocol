@@ -19,8 +19,8 @@ import { sanitizeName, TokenBucket, SessionRegistry, clientAddress, normalizeIp,
 import { StubMatch as Match } from '../server/match/StubMatch.js';
 import { Match as RealMatch } from '../server/match/Match.js';
 import { TestClient } from './helpers/wsClient.js';
-import { ERR, MAX_SEATS, DEFAULT_SEATS, MAX_SPECTATORS, PHASE, EMOTES } from '../shared/constants.js';
-import { DEFAULT_VERSION, VERSIONS } from '../shared/versions.js';
+import { ERR, MAX_SEATS, MAX_SPECTATORS, PHASE, EMOTES } from '../shared/constants.js';
+import { DEFAULT_VERSION, LOBBY_DEFAULT_VERSION, VERSIONS } from '../shared/versions.js';
 
 const CODE_RE = new RegExp(`^[${CODE_ALPHABET}]{4}$`);
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -68,8 +68,8 @@ function clientPool(getUrl) {
   };
 }
 
-async function createRoom(c, mode = 'coop', difficulty = 'NORMAL', capacity = null) {
-  const r = await c.request({ t: 'room.create', mode, difficulty, ...(mode === 'coop' && capacity != null ? { capacity } : {}) });
+async function createRoom(c, mode = 'coop', difficulty = 'NORMAL') {
+  const r = await c.request({ t: 'room.create', mode, difficulty });
   assert.equal(r.t, 'ok', JSON.stringify(r));
   return c.waitFor('room.state', (s) => s.hostId === c.id && s.mode === mode);
 }
@@ -613,7 +613,7 @@ describe('websocket lobby', () => {
     await expectError(c, { t: 'room.join', code: 'AB CD' }, ERR.BAD_MSG);
     await expectError(c, { t: 'room.join', code: { $gt: '' } }, ERR.BAD_MSG);
     await expectError(c, { t: 'room.ready', ready: 'yes' }, ERR.BAD_MSG);
-    await expectError(c, { t: 'room.removeBot', seat: MAX_SEATS }, ERR.BAD_MSG);
+    await expectError(c, { t: 'room.removeBot', seat: 9 }, ERR.BAD_MSG);
     await expectError(c, { t: 'g.buy', slot: -1 }, ERR.BAD_MSG);
     await expectError(c, { t: 'g.move', uid: 1, to: { area: 'moon' } }, ERR.BAD_MSG);
     await expectError(c, { t: 'ping', c: 'x' }, ERR.BAD_MSG);
@@ -693,9 +693,9 @@ describe('websocket lobby', () => {
     assert.equal(st.mode, 'coop');
     assert.equal(st.difficulty, 'HARD');
     assert.equal(st.inMatch, false);
-    assert.equal(st.seats.length, DEFAULT_SEATS);
+    assert.equal(st.seats.length, MAX_SEATS);
     assert.deepEqual(st.seats[0], { seat: 0, playerId: host.id, name: 'Host', isBot: false, ready: false, connected: true });
-    assert.deepEqual(st.seats.slice(1), new Array(DEFAULT_SEATS - 1).fill(null));
+    assert.deepEqual(st.seats.slice(1), [null, null, null]);
 
     const guest = await pool.player('Guest');
     const joined = await joinRoom(guest, st.code.toLowerCase());
@@ -761,7 +761,7 @@ describe('websocket lobby', () => {
 
   test('room full, solo rooms admit one human and no AI', async () => {
     const host = await pool.player('H');
-    const st = await createRoom(host, 'coop', 'NORMAL', 4);
+    const st = await createRoom(host);
     const guests = [];
     for (let i = 0; i < 2; i++) {
       const g = await pool.player(`G${i}`);
@@ -784,18 +784,21 @@ describe('websocket lobby', () => {
   // community report #26 (a remake feature): spectator seats — server/lobby.js header
   test('spectator seats: join / cap / leave / host removal; never a player, never acting, never keeping a room', async () => {
     const host = await pool.player('Host');
-    const st = await createRoom(host, 'coop', 'NORMAL', 4);
+    const st = await createRoom(host);
     assert.deepEqual(st.spectators, []);
     const guest = await pool.player('Guest');
     await joinRoom(guest, st.code);
     const s1 = await pool.player('Watcher1');
     await expectOk(s1, { t: 'room.spectate', code: st.code.toLowerCase() });
     const v1 = await s1.waitFor('room.state', (s) => s.spectators.some((x) => x.playerId === s1.id));
+    assert.equal(v1.maxSpectators, undefined, 'the default seat count is left out of room.state (the client uses MAX_SPECTATORS)');
+    assert.equal(s1.welcome.maxSpectators, undefined, 'and out of the welcome');
     assert.deepEqual(v1.spectators, [{ playerId: s1.id, name: 'Watcher1', connected: true }]);
     assert.ok(!v1.seats.some((x) => x && x.playerId === s1.id), 'never in a player seat');
     await host.waitFor('room.state', (s) => s.spectators.length === 1);
     await expectOk(s1, { t: 'room.spectate', code: st.code }); // idempotent
-    await expectError(guest, { t: 'room.spectate', code: st.code }, ERR.ALREADY); // a player never switches in place
+    await expectOk(guest, { t: 'room.spectate', code: st.code });
+    await expectOk(guest, { t: 'room.join', code: st.code }); // players may switch roles before the match
     // a spectator may not act
     await expectError(s1, { t: 'room.ready', ready: true }, ERR.SPECTATOR);
     for (const msg of [{ t: 'room.start' }, { t: 'room.addBot' }, { t: 'room.setDifficulty', difficulty: 'HARD' }, { t: 'room.removeSpectator', playerId: s1.id }]) {
@@ -846,19 +849,11 @@ describe('websocket lobby', () => {
     await s5back.hello('Watcher5', s5.token);
     assert.equal((await s5back.waitFor('room.closed')).reason, 'kicked');
     await s5back.expectNone('room.state');
-    // solo rooms have spectator seats too (D036): watch the run in the lobby and once the match runs
+    // solo rooms have no spectator seat; unknown codes
     const solo = await pool.player('Solo');
     const soloSt = await createRoom(solo, 'solo', 'FUNNY');
-    await expectOk(s4, { t: 'room.spectate', code: soloSt.code });
-    await solo.waitFor('room.state', (s) => s.spectators.length === 1);
-    await expectOk(solo, { t: 'room.start' });
-    const soloPub = await s4.waitFor('m.public');
-    assert.deepEqual(soloPub.players.map((p) => p.playerId), [solo.id], 'the solo runner is the only match player');
+    await expectError(s4, { t: 'room.spectate', code: soloSt.code }, ERR.ROOM_FULL);
     await expectError(s4, { t: 'room.spectate', code: st.code === 'ZZZZ' ? 'YYYY' : 'ZZZZ' }, ERR.ROOM_NOT_FOUND);
-    await expectOk(s4, { t: 'room.leave' }); // a spectator may leave a room whose match runs
-    await solo.waitFor('room.state', (s) => s.spectators.length === 0);
-    await expectOk(solo, { t: 'room.leave' }); // ends the run and closes the room
-    await expectError(s4, { t: 'room.spectate', code: soloSt.code }, ERR.ROOM_NOT_FOUND);
     // a spectator never keeps a room alive: its last human leaving closes it for the spectator
     const lone = await pool.player('Lone');
     const loneSt = await createRoom(lone);
@@ -867,6 +862,32 @@ describe('websocket lobby', () => {
     await expectOk(lone, { t: 'room.leave' });
     assert.equal((await s4.waitFor('room.closed')).reason, 'empty');
     await expectError(s4, { t: 'room.spectate', code: loneSt.code }, ERR.ROOM_NOT_FOUND);
+  });
+
+  test('a configured spectator cap of 4 admits four and refuses the fifth with ROOM_FULL', async () => {
+    const wide = await startServer({ port: 0, host: '127.0.0.1', quiet: true, maxSpectators: 4, MatchClass: Match });
+    const widePool = clientPool(() => `ws://127.0.0.1:${wide.port}/ws`);
+    try {
+      const host = await widePool.player('Host');
+      assert.equal(host.welcome.maxSpectators, 4);
+      const st = await createRoom(host);
+      assert.equal(st.maxSpectators, 4);
+      for (let i = 0; i < 4; i++) {
+        const watcher = await widePool.player(`Watcher${i}`);
+        await expectOk(watcher, { t: 'room.spectate', code: st.code });
+        // The seat broadcast waits on AI-handover reconcile, so the watcher's own room.state is the signal it landed.
+        await watcher.waitFor('room.state', (s) => s.spectators.some((x) => x.playerId === watcher.id), 8000);
+      }
+      const full = await host.waitFor('room.state', (s) => s.spectators.length === 4 && s.maxSpectators === 4, 8000);
+      assert.equal(full.spectators.length, 4);
+      const fifth = await widePool.player('Fifth');
+      const refused = await expectError(fifth, { t: 'room.spectate', code: st.code }, ERR.ROOM_FULL);
+      assert.equal(refused.detail, 'no free spectator seat');
+      assert.equal(full.spectators.length, 4);
+    } finally {
+      await widePool.closeAll();
+      await wide.close();
+    }
   });
 
   test('spectators during a match: broadcasts but no private view, join mid-match, only watching, reconnect gets the seat back', async () => {
@@ -923,14 +944,13 @@ describe('websocket lobby', () => {
     await expectOk(host, { t: 'room.leave' });
     const migrated = await a.waitFor('room.state', (s) => s.hostId !== host.id);
     assert.equal(migrated.hostId, a.id, 'lowest remaining seat becomes host');
-    assert.equal(migrated.seats[0].playerId, a.id, 'the migrated host is promoted to seat 0 (host transfer/migration swaps the host and seat 0)');
-    assert.equal(migrated.seats[1], null, 'A vacated its old seat');
+    assert.equal(migrated.seats[0], null);
     await b.waitFor('room.state', (s) => s.hostId === a.id);
 
-    // new joiner takes the lowest free seat (1); the host A now sits at seat 0
+    // new joiner takes the lowest free seat (0); host stays with A
     const c = await pool.player('C');
     const joined = await joinRoom(c, st.code);
-    assert.equal(seatOf(joined, c.id).seat, 1);
+    assert.equal(seatOf(joined, c.id).seat, 0);
     assert.equal(joined.hostId, a.id);
     await expectOk(a, { t: 'room.addBot' });
     const withBot = await c.waitFor('room.state', (s) => s.seats[3]?.isBot);
@@ -1216,7 +1236,7 @@ describe('websocket lobby', () => {
         assert.equal(sess.roomCode, room.code);
       }
       // spectator seats: capped, none in solo rooms, never also a player (here or elsewhere), never the host
-      assert.ok(room.spectators.length <= MAX_SPECTATORS, `room ${room.code} spectator cap`);
+      assert.ok(room.spectators.length <= (srv.lobby.opts.maxSpectators ?? MAX_SPECTATORS), `room ${room.code} spectator cap`);
       if (room.mode === 'solo') assert.equal(room.spectators.length, 0, 'no spectator seat in a solo room');
       for (const sp of room.spectators) {
         assert.ok(!seen.has(sp.playerId), 'a spectator is seated (or spectating) twice');
@@ -1295,7 +1315,7 @@ describe('websocket lobby', () => {
     assert.ok(h.sockets >= 1);
     assert.ok(h.sessions >= 1);
     assert.deepEqual(h.versions.enabled, VERSIONS.map((v) => v.id), 'nothing set enables every version (DESIGN §35.23.11)');
-    assert.equal(h.versions.default, DEFAULT_VERSION);
+    assert.equal(h.versions.default, LOBBY_DEFAULT_VERSION, 'nothing set preselects 规程·序列Ⅰ');
     assert.equal(h.versions.hosts.workers, 0, 'an idle server has forked no version match host');
     assert.equal(h.versions.hosts.matches, 0);
     assert.equal(srv.versionHosts.stats().workers, 0);
@@ -1382,7 +1402,7 @@ describe('lobby timers and match interface', () => {
     await joinRoom(guest, st.code);
     await host.terminate();
     const migrated = await guest.waitFor('room.state', (s) => s.hostId === guest.id, GRACE + 1000);
-    assert.equal(migrated.seats[0].playerId, guest.id, 'the migrated host is promoted to seat 0');
+    assert.equal(migrated.seats[0], null);
     await expectOk(guest, { t: 'room.addBot' });
   });
 

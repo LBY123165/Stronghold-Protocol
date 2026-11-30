@@ -1,0 +1,124 @@
+(a) an all-AI co-op 绝境 match of 第一期下半 ends in its version host: no engine error, its version and cs
+(b) a two-seat co-op 险境 match of 第二期上半 ends
+(c) data bytes that do not hash to the version's cs: 'version-start', the version msgid; another version's match is refused
+(d) a test match's journal from the host log carries its version and replays in that version's process to the same result
+--dry-run writes nothing; --json is stable and has no home path
+84 compact sockets in four rooms retain control/resync at 0.8 Mbps application budget plus cold HTTP
+Brotli/gzip/identity use distinct validators; HEAD, 304 and byte ranges retain exact response semantics
+CLI and server share environment-selected storage and persisted values win over the initial limit
+CLI environment-selected persistent storage and explicitly selected storage use the same format
+CLI honors offline, source and refresh options and keeps --json stdout parseable
+CLI notify explicitly queues a reference with UTF-8 confirmation; usage failures create nothing
+CLI publish/list/pin/unpin persist across independent processes with clean UTF-8 output
+CLI requires explicit Markdown input, rejects unknown/repeated arguments and never invents a publication
+CLI shows without writes, persists valid limit and unlimited, rejects invalid arguments before filesystem writes
+CLI test runs the template harness with composed data
+Forge behaviour becomes rules; an unknown switch is skipped
+Forge import: theme-only, variables beside a panel, and notices
+Forge keeps custom skill heal 65/80 through import and composition, retaining official and step bounds
+Forge omitted options preserve a declared default and its conflict
+Forge silent phases produce a cosmetic even without media and unknown fields remain skips
+G4: a fresh default room.state and the welcome versions list stay pinned
+HTML pins every runtime subtree and relative ESM dependency, while keeping private/SW/assets excluded
+Mimic overdraw stays in the receiving fixed group, with public supply clamped until ownership leaves
+P9: dropped records map distinct chess/item ids to art keys, while retained targets stay usable
+SES child boots the real Match and finishes an all-bot game without engine errors
+SIGTERM-catching setup hits the probe's SIGKILL ceiling, returns no set and leaves no child
+a match unicast reuses the encoded bytes and keeps them as the result frame
+a pack that drops whole gameplay records says so, and a cosmetic aimed only at those records has nothing to apply to
+a packaged import fetches six tables once, derives both forms, then reuses cached bytes
+a packaged server boots and plays a bot match while ignoring external-AI settings
+a prep DSL spec rewrites round-1 income inside the match host; a set with no dsl does not
+a rename failure rolls back only destinations this attempt created
+a restarted stdio child receives knowledge again before its next plan
+a second import into the same folder is refused and leaves the first folder as it was
+a socket that did not answer is terminated, and a hello-less one is closed
+a test room of a version plays in its host: test commands through the proxy against that version's data
+actual wildcard bind rechecks trusted and shutdown reaps the service
+actual wildcard bind rechecks trusted-force and shutdown reaps the service
+add-only FX extraction retains shared metadata and old files while crawling only new units
+advisor stdio: one hello shared by seats, one prep call per round and real IO
+all-bot match completes with script content and meta effects in production child
+an operator-level illustration lands on chars[<charId>].illust (and needs assets.override when the operator exists here)
+asset-cache-limit persists Mbps budgets, defaults the client to total, and restores unlimited
+bond: fresh template passes complete check and runs an unsaved trial battle
+boss music and ui sounds become a cosmetic overlay; an unknown sound bucket is named and left out
+botbench executes direct example stdio IO and reports real per-strategy outcomes
+built-in fetch tunnels through HTTP_PROXY only when NODE_USE_ENV_PROXY was set at startup
+cleanup never follows command symlinks or writes through a symlinked command directory
+closing an exited browser releases stderr even when a helper inherited its pipe
+composition resolves registrations in content order and rejects actual computed conflicts
+concurrent imports fetch each missing table once
+data-only updates change HTML and only that file URL after restart; stale/invalid hashes cannot serve new bytes
+doctor CLI warns when manifest files are directories
+eval control requires successful evaluation, not just Compartment construction
+every deploy/ file is referenced by a deployment guide
+failed optional table downloads retain the required-table derivation and name the fallback
+fetch-assets --help restarts once when HTTP(S)_PROXY is set, and a second restart is refused
+fewer connections than one chunk complete in the same tick, like the old loop
+files: confined to plugins/<id>/ — ids, paths, links, types, sizes; a write is atomic
+full real-sim bot match: one example stdio seat, legacy peer, offline journal replay
+generated manifest data/assets.json
+hashed module graph, own relative imports and SDK only; isolated compartments and detmath
+health JSON has a UTF-8 byte limit in both the API and parent IPC receiver
+import copies a supported panel, keeps a skeleton for send, and tabs a second copy
+links to private or other public files never enter catalog
+m.toast frames: a string stays { text }; a msg() adds msgid + params beside its Chinese text
+malicious zip and directory input is refused and a script in the pack is not executed
+match hosts (P1c): a content set's matches in a match host of its own
+match hosts in rooms (P1c): verification, the watchdog, crashes
+matchrun executes plan example stdio IO and reports real per-strategy outcomes
+mixed pack: cosmetic, content, ui and lang; refused pieces named with their reasons
+native and mixed sets require consent; mode changes identity; source responses must match descriptor bytes
+native script HTTP routes serve exact descriptor bytes and JavaScript MIME under site CSP
+non-returning script is killed by 2 s watchdog; allocation bomb dies alone at heap cap
+numbers pack: bond patch, operator and enemy, content set with no problems, kit script not run
+offers reach real Match options, snapshots and g.offer in process host
+one outfit per skin: an id that is a skin key becomes that operator's own skins variant; no usable id collapses onto the operator
+operator discovery reuses W5 references, excludes the shipped roster, and never loads scripts/links
+owner CLI toggles strict admission without erasing the AI ceiling and validates before writing
+parent rejects forged IPC routes and raw traversal requests reach the original handler
+present tables are reused, refresh replaces only after validation, offline overrides refresh
+preview and dry-run leave Object.prototype unchanged on success and on a poisoned pack
+probe cache covers successes and failures but separates locks, descriptors and normalized settings
+production SDK budget in SES disables one plugin, keeps other effects and live engine objects
+production match host and an isolated browser module tree agree
+raw GitHub failure falls back to jsDelivr and shares the chosen MirrorPolicy
+raw HTTP traversal cannot intercept core health or static responses
+real draft success and validation failure clean before sending, and the parent leaves no draft
+review: mixed rules/data retains declarations, permissions and bytes in validation, trial and save
+room content sets (P1c: gameplay plugins)
+same script battle is bit-identical in match child and loadBrowserSim, spectator fetches no scripts
+sandbox catalogue, constrained preflight, no pin/public gate, real room needs no consent
+sandbox script notice add/edit/remove keeps content identity and raw lock verification
+server startup applies private policy, CLI updates reach live waiting rooms, and closing stops reads
+setup notices installed official references absent from data/index, without reading scripts or links
+skeletons and dropped server, host styles or messages report partial/manual up front
+skin pack: cosmetic overlay, check --strict, pack, visual set with no problems
+stdio abort cancels only that request; its late reply is ignored and the child keeps serving
+stdio example is long-lived, multiplexes IDs and terminates on close
+stdio failure, bounded wait and backoff: process.exit(1)
+stdio failure, bounded wait and backoff: process.stdin.on("data",
+stdio failure, bounded wait and backoff: process.stdin.resume()
+stdio timeout cancels a slow request while the child answers others, and kills a silent child
+studio Forge import
+studio preview/import use the CLI download path and offline flag without opening a port
+synthetic new hook imports as a validated content product
+test join and watch require acknowledgement before any seat or private state is sent
+the CLI lists hits and fails only with --strict
+the asset index
+the checks report coded issues — one per problem and warning — whose explanations have every placeholder filled
+the isolated match host takes prep rules from the verified content set rather than create options
+the stdio LLM example runs through matchrun using only the loopback mock API
+the studio over HTTP
+this repo: only the Node data loader crosses the sim boundary
+trial child: vanilla and plugin repeated bit for bit, real frames, changed damage, unsaved draft and bad plugin refusal
+trial presets: wave, duel, and golden use engine events; invalid scenario refuses
+trusted activate routes, immutable lobby copies and health run in a child
+trusted activation error kills a SIGTERM-catching child and waits for exit
+trusted activation timeout kills a SIGTERM-catching child and waits for exit
+trusted close kills a SIGTERM-catching child and waits for exit
+trusted personal theme values never enter gameplay descriptors or room-facing hashes
+trusted route timeout kills a SIGTERM-catching child and waits for exit
+trusted script notice add/edit/remove keeps content identity and raw lock verification
+twenty concurrent first-touch Brotli downloads share stable bytes and later conditional requests

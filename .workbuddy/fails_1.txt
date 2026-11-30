@@ -1,0 +1,23 @@
+84 compact sockets in four rooms retain control/resync at 0.8 Mbps application budget plus cold HTTP
+Forge behaviour becomes rules; an unknown switch is skipped
+Forge omitted options preserve a declared default and its conflict
+SES child boots the real Match and finishes an all-bot game without engine errors
+a match unicast reuses the encoded bytes and keeps them as the result frame
+a restarted stdio child receives knowledge again before its next plan
+advisor stdio: one hello shared by seats, one prep call per round and real IO
+botbench executes direct example stdio IO and reports real per-strategy outcomes
+closing an exited browser releases stderr even when a helper inherited its pipe
+eval control requires successful evaluation, not just Compartment construction
+every deploy/ file is referenced by a deployment guide
+hashed module graph, own relative imports and SDK only; isolated compartments and detmath
+links to private or other public files never enter catalog
+matchrun executes plan example stdio IO and reports real per-strategy outcomes
+mounted fields adopt public skins, follow updates and identity, and unsubscribe on unmount
+non-returning script is killed by 2 s watchdog; allocation bomb dies alone at heap cap
+parent rejects forged IPC routes and raw traversal requests reach the original handler
+raw HTTP traversal cannot intercept core health or static responses
+review P1: new flipbook and PNG save in one validated request; invalid upload leaves every byte alone
+studio Forge import
+the isolated match host takes prep rules from the verified content set rather than create options
+the stdio LLM example runs through matchrun using only the loopback mock API
+ui/hud.js useCapsuleFx: a phase change while the HUD is held waits and plays when it comes in

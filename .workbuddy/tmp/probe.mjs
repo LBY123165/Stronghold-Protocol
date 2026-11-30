@@ -1,0 +1,16 @@
+import puppeteer from 'puppeteer-core';
+const EDGE='C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+const b=await puppeteer.launch({executablePath:EDGE,headless:true,args:['--no-sandbox','--mute-audio']});
+const p=(await b.pages())[0]||await b.newPage();
+await p.setViewport({width:1920,height:1080});
+await p.evaluateOnNewDocument(()=>{globalThis.__SP_ENTRY_FILM__='off';localStorage.setItem('sp.pref.release-seen.0.4.0','1');});
+await p.goto('http://127.0.0.1:8123/',{waitUntil:'domcontentloaded'});
+await p.waitForFunction(()=>!!globalThis.__SP__&&!!document.querySelector('.screen'),{timeout:40000});
+await new Promise(r=>setTimeout(r,3000));
+const ins=await p.$$('.title-login input');
+await ins[0].click(); await p.keyboard.type('LBY123165');
+await ins[1].click(); await p.keyboard.type('testpass123');
+await new Promise(r=>setTimeout(r,500));
+console.log(await p.evaluate(()=>[...document.querySelectorAll('.title-login button')].map(x=>({t:x.textContent.trim(),d:x.disabled,c:x.className}))));
+console.log(await p.evaluate(()=>[...document.querySelectorAll('.title-login input')].map(x=>x.value)));
+await b.close();

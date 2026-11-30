@@ -1,0 +1,328 @@
+/* ==========================================================================================
+   asset-cache.css — PRTS Resource Synchronization & Local Asset Cache Center
+   Styles for js/ui/assetCache.js.
+   ========================================================================================== */
+
+.modal__box.asset-cache-dialog {
+  background:
+    radial-gradient(82% 52% at 50% 0%, rgba(70, 224, 180, .075), transparent 64%),
+    linear-gradient(180deg, rgba(255, 255, 255, .04), transparent .45rem),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .012) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, rgba(20, 30, 26, .96), rgba(10, 15, 13, .99));
+  box-shadow: var(--bevel-top), var(--shadow-lg), 0 0 .52rem rgba(26, 251, 185, .1);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(135%);
+}
+.asset-cache-dialog .modal__body {
+  max-height: 72vh;
+  padding: .2rem .28rem .26rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+@media (max-height: 650px) {
+  .asset-cache-dialog .modal__body { max-height: 58vh; padding: .16rem .22rem .2rem; }
+}
+
+.asset-cache {
+  display: flex;
+  flex-direction: column;
+  gap: .16rem;
+  font-size: calc(.17 * var(--t));
+}
+
+/* ---- primary sync telemetry card (.asset-cache__summary) ------------------------------------ */
+.asset-cache__summary {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .08rem .18rem;
+  padding: .18rem .22rem;
+  background:
+    repeating-linear-gradient(-55deg, rgba(70, 224, 180, .04) 0 2px, transparent 2px 7px),
+    linear-gradient(135deg, rgba(70, 224, 180, .12), rgba(13, 21, 18, .82) 56%, rgba(7, 11, 10, .92));
+  border: 1px solid rgba(70, 224, 180, .34);
+  border-left: 3px solid var(--mint-400);
+  box-shadow: var(--bevel-top), var(--shadow-sm), inset 0 0 .28rem rgba(26, 251, 185, .05);
+}
+.asset-cache__summary::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: .16rem;
+  height: .16rem;
+  background:
+    linear-gradient(var(--mint-400), var(--mint-400)) top right / 100% 2px no-repeat,
+    linear-gradient(var(--mint-400), var(--mint-400)) top right / 2px 100% no-repeat;
+  pointer-events: none;
+}
+.asset-cache__summary strong {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: center;
+  gap: .09rem;
+  font-size: max(calc(.23 * var(--t)), 16px);
+  font-weight: 700;
+  letter-spacing: .04em;
+  color: var(--mint-400);
+  text-shadow: 0 0 .18rem rgba(26, 251, 185, .28);
+}
+.asset-cache__summary strong::before {
+  content: '';
+  flex: none;
+  width: .08rem;
+  height: .08rem;
+  border-radius: 50%;
+  background: var(--mint-glow);
+  box-shadow: 0 0 .1rem var(--mint-glow);
+}
+.asset-cache__summary .num {
+  font-size: max(calc(.24 * var(--t)), 15px);
+  font-weight: 700;
+  color: var(--text-hi);
+}
+.asset-cache__summary > span:not(.num) {
+  align-self: end;
+  justify-self: end;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: max(calc(.16 * var(--t)), 12px);
+  color: var(--text-md);
+}
+@media (max-width: 600px) {
+  .asset-cache__summary { grid-template-columns: minmax(0, 1fr); }
+  .asset-cache__summary > span:not(.num) { justify-self: start; }
+}
+
+/* ---- catalog verification panel (.asset-cache__catalog) ------------------------------------- */
+.asset-cache__catalog {
+  display: flex;
+  flex-direction: column;
+  gap: .08rem;
+  padding: .15rem .18rem;
+  background: var(--bg-well);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--bevel-well);
+  color: var(--text-md);
+  font-size: max(calc(.155 * var(--t)), 12px);
+  line-height: 1.55;
+}
+.asset-cache__catalog strong {
+  display: inline-flex;
+  align-items: center;
+  gap: .08rem;
+  color: var(--text-hi);
+  font-size: max(calc(.165 * var(--t)), 13px);
+  font-weight: 700;
+  letter-spacing: .03em;
+}
+.asset-cache__catalog strong::before {
+  content: '';
+  flex: none;
+  width: .05rem;
+  height: .14rem;
+  background: var(--ice);
+  box-shadow: 0 0 .08rem rgba(154, 212, 255, .45);
+}
+.asset-cache__catalog code {
+  display: inline-block;
+  padding: .015rem .07rem;
+  border: 1px solid rgba(102, 152, 134, .25);
+  border-radius: 2px;
+  background: rgba(13, 21, 18, .9);
+  color: var(--mint-400);
+  font-family: var(--font-mono);
+  font-size: max(calc(.135 * var(--t)), 11px);
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.asset-cache__catalog-update {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .1rem;
+  align-items: center;
+  margin-top: .04rem;
+  padding-top: .08rem;
+  border-top: 1px solid var(--line);
+}
+.asset-cache__catalog-update span[role="status"] {
+  color: var(--amber);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: max(calc(.14 * var(--t)), 11px);
+}
+
+/* ---- luminous PRTS progress bar (.asset-cache__progress) ------------------------------------ */
+.asset-cache__progress {
+  display: block;
+  width: 100%;
+  height: .14rem;
+  border: 1px solid var(--line-2);
+  overflow: hidden;
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--bg-0);
+  box-shadow: var(--bevel-well);
+  accent-color: var(--mint-500);
+}
+.asset-cache__progress::-webkit-progress-bar {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, .035) 0 1px, transparent 1px .18rem),
+    var(--bg-0);
+}
+.asset-cache__progress::-webkit-progress-value {
+  background-color: var(--mint-500);
+  background-image:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, .2) 0 4px, transparent 4px 9px),
+    linear-gradient(90deg, var(--mint-600), var(--mint-400) 70%, var(--mint-glow));
+  box-shadow: 0 0 .14rem rgba(26, 251, 185, .55);
+  transition: width var(--t-med) var(--ease-out);
+}
+.asset-cache__progress::-moz-progress-bar {
+  background-color: var(--mint-500);
+  background-image:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, .2) 0 4px, transparent 4px 9px),
+    linear-gradient(90deg, var(--mint-600), var(--mint-400) 70%, var(--mint-glow));
+  box-shadow: 0 0 .14rem rgba(26, 251, 185, .55);
+}
+
+/* ---- sync statistics & import metrics grid (.asset-cache__details) -------------------------- */
+.asset-cache__details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .08rem;
+  color: var(--text-md);
+  font-size: max(calc(.15 * var(--t)), 12px);
+  line-height: 1.45;
+}
+.asset-cache__details > span {
+  flex: 1 1 auto;
+  padding: .08rem .13rem;
+  background: rgba(18, 26, 23, .72);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--line-3);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- primary & secondary action strips ------------------------------------------------------ */
+.asset-cache__actions,
+.asset-cache__checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .1rem;
+}
+.asset-cache__actions > .btn {
+  flex: 1 1 auto;
+  min-height: .52rem;
+}
+.asset-cache__actions .btn__label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .08rem;
+  white-space: normal;
+}
+.asset-cache__recommend {
+  padding: .02rem .07rem;
+  border: 1px solid rgba(4, 19, 14, .42);
+  background: rgba(4, 19, 14, .2);
+  color: inherit;
+  font-size: max(calc(.115 * var(--t)), 10px);
+  font-weight: 800;
+  letter-spacing: .05em;
+  line-height: 1.35;
+}
+.btn:disabled .asset-cache__recommend {
+  border-color: currentColor;
+  background: transparent;
+}
+
+/* ---- tactical warnings & error alerts (.asset-cache__warning) ------------------------------- */
+.asset-cache__warning {
+  margin: 0;
+  padding: .11rem .16rem;
+  border: 1px solid rgba(247, 167, 42, .32);
+  border-left: 3px solid var(--amber);
+  color: #ffd38c;
+  background:
+    linear-gradient(90deg, rgba(247, 167, 42, .12), rgba(16, 14, 10, .68) 78%);
+  font-size: max(calc(.15 * var(--t)), 12px);
+  line-height: 1.55;
+}
+.asset-cache__warning[role="alert"] {
+  border-color: rgba(255, 88, 88, .42);
+  border-left-color: var(--red-premium);
+  color: #ffb8b2;
+  background:
+    repeating-linear-gradient(-55deg, rgba(232, 52, 28, .06) 0 3px, transparent 3px 9px),
+    linear-gradient(90deg, rgba(232, 52, 28, .16), rgba(20, 10, 10, .72) 78%);
+}
+
+/* ---- browser quota & persistence section (.asset-cache__storage) ---------------------------- */
+.asset-cache__storage {
+  display: flex;
+  flex-direction: column;
+  gap: .09rem;
+  padding: .15rem .18rem;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(13, 19, 17, .82), rgba(8, 12, 11, .9));
+  box-shadow: var(--bevel-top);
+  color: var(--text-md);
+  font-size: max(calc(.15 * var(--t)), 12px);
+  line-height: 1.55;
+}
+.asset-cache__storage > span:first-child {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-hi);
+  font-weight: 600;
+}
+.asset-cache__storage > span[role="status"] {
+  display: inline-flex;
+  align-items: center;
+  gap: .07rem;
+  align-self: flex-start;
+  padding: .025rem .09rem;
+  border: 1px solid rgba(154, 212, 255, .28);
+  background: rgba(154, 212, 255, .08);
+  color: var(--ice);
+  font-size: max(calc(.135 * var(--t)), 11px);
+}
+.asset-cache__storage > .btn { align-self: flex-start; }
+
+.asset-cache__note {
+  margin: 0;
+  color: var(--text-lo);
+  font-size: max(calc(.14 * var(--t)), 11px);
+  line-height: 1.62;
+}
+.asset-cache__file { display: none; }
+
+/* ---- header entry button & active sync pulse ------------------------------------------------ */
+.asset-cache-entry {
+  position: relative;
+  flex-shrink: 0;
+}
+.asset-cache-entry__busy {
+  display: inline-block;
+  width: .075rem;
+  height: .075rem;
+  margin-left: .06rem;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 .08rem currentColor;
+  animation: cache-busy-pulse 1.1s var(--ease-in-out) infinite;
+}
+.asset-cache-entry__compact { display: none; }
+
+@keyframes cache-busy-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .35; transform: scale(.78); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .asset-cache-entry__busy { animation: none; }
+}

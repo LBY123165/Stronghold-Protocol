@@ -1,0 +1,382 @@
+/* ==========================================================================================
+   takeover.css — PRTS Disconnected Seat Takeover Ballot & Multi-Seat Switcher
+   断线接管投票 (GitHub #338 follow-up): a floating overlay over any route. A disconnected seat
+   needs the room's decision, so the prompt must not hide behind a screen or a drawer.
+   ========================================================================================== */
+
+.takeover {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  bottom: max(1.2rem, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: .12rem;
+  width: min(30rem, calc(100vw - 1rem));
+  max-height: 60vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: .18rem 1.52rem .18rem .22rem;
+  background:
+    radial-gradient(85% 65% at 0% 0%, rgba(247, 167, 42, .11), transparent 62%),
+    repeating-linear-gradient(-55deg, rgba(247, 167, 42, .03) 0 3px, transparent 3px 9px),
+    linear-gradient(180deg, rgba(22, 24, 21, .94), rgba(10, 14, 12, .97));
+  border: 1px solid rgba(247, 167, 42, .62);
+  border-left: 3px solid var(--amber);
+  box-shadow: var(--bevel-top), var(--shadow-lg), 0 0 .44rem rgba(247, 167, 42, .16);
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
+  backdrop-filter: blur(12px) saturate(130%);
+  animation: takeover-in var(--t-med) var(--ease-out);
+}
+@keyframes takeover-in {
+  from { opacity: 0; transform: translate(-50%, .1rem); }
+}
+
+.takeover__fold {
+  position: absolute;
+  top: .1rem;
+  right: .1rem;
+  padding: .03rem .1rem;
+  background: rgba(8, 12, 11, .78);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--bevel-top);
+  color: var(--text-md);
+  font: inherit;
+  font-size: calc(.13 * var(--t));
+  font-weight: 600;
+  letter-spacing: .04em;
+  line-height: 1.4;
+  cursor: var(--sp-cursor-pointer, pointer);
+  transition: color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out),
+    background-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
+}
+.takeover__fold:hover {
+  color: var(--text-hi);
+  border-color: var(--amber);
+  background: rgba(247, 167, 42, .14);
+  box-shadow: 0 0 .14rem rgba(247, 167, 42, .24);
+}
+.takeover__fold:focus-visible {
+  color: var(--text-hi);
+  border-color: var(--amber);
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.takeover__head {
+  display: flex;
+  flex-direction: column;
+  gap: .045rem;
+}
+.takeover__head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: .08rem;
+  font-size: calc(.2 * var(--t));
+  font-weight: 700;
+  letter-spacing: .03em;
+  color: var(--amber);
+  text-shadow: 0 0 .16rem rgba(247, 167, 42, .28);
+}
+.takeover__head strong::before {
+  content: '';
+  flex: none;
+  width: .08rem;
+  height: .08rem;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 .1rem var(--amber);
+}
+.takeover__head > span {
+  font-size: calc(.15 * var(--t));
+  color: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.takeover__note {
+  margin: 0;
+  padding: .06rem .1rem;
+  border-left: 2px solid var(--line-3);
+  background: rgba(4, 7, 6, .55);
+  font-size: calc(.14 * var(--t));
+  color: var(--text-lo);
+}
+
+.takeover__voters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .06rem .08rem;
+  padding-top: .04rem;
+  border-top: 1px solid rgba(102, 152, 134, .14);
+  font-size: calc(.13 * var(--t));
+  color: var(--text-lo);
+}
+.takeover__voters > span {
+  padding: .015rem .07rem;
+  border: 1px solid var(--line);
+  background: rgba(6, 10, 9, .68);
+  color: var(--text-md);
+}
+
+/* ---- ballot option cards (.takeover__opts / .takeover-opt) ---------------------------------- */
+.takeover__opts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .12rem;
+}
+
+.takeover-opt {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: .08rem;
+  padding: .12rem .14rem;
+  background: linear-gradient(180deg, rgba(20, 29, 26, .86), rgba(11, 16, 14, .94));
+  border: 1px solid var(--line-2);
+  box-shadow: var(--bevel-top), inset 0 0 0 1px rgba(255, 255, 255, .018);
+  transition: border-color var(--t-fast) var(--ease-out), background-color var(--t-fast) var(--ease-out),
+    box-shadow var(--t-med) var(--ease-out);
+}
+.takeover-opt:hover {
+  border-color: var(--line-3);
+}
+.takeover-opt.is-mine {
+  border-color: var(--amber);
+  background:
+    linear-gradient(180deg, rgba(247, 167, 42, .12), rgba(14, 18, 15, .94) 65%);
+  box-shadow: var(--bevel-top), inset 0 0 0 1px rgba(247, 167, 42, .22), 0 0 .18rem rgba(247, 167, 42, .14);
+}
+.takeover-opt.is-done {
+  border-color: var(--mint-500);
+  background:
+    linear-gradient(180deg, rgba(70, 224, 180, .14), rgba(11, 20, 17, .94) 65%);
+  box-shadow: var(--bevel-top), inset 0 0 0 1px rgba(70, 224, 180, .25), 0 0 .2rem rgba(26, 251, 185, .18);
+}
+
+.takeover-opt__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .1rem;
+}
+.takeover-opt__head strong {
+  font-size: calc(.16 * var(--t));
+  font-weight: 700;
+  color: var(--text-hi);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.takeover-opt.is-mine .takeover-opt__head strong { color: #ffe2a8; }
+.takeover-opt.is-done .takeover-opt__head strong { color: var(--mint-400); }
+
+.takeover-opt__tally {
+  flex-shrink: 0;
+  padding: .01rem .06rem;
+  border: 1px solid var(--line);
+  background: var(--bg-well);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: calc(.135 * var(--t));
+  font-weight: 700;
+  color: var(--text-md);
+}
+.takeover-opt.is-mine .takeover-opt__tally {
+  border-color: rgba(247, 167, 42, .4);
+  color: var(--amber);
+}
+.takeover-opt.is-done .takeover-opt__tally {
+  border-color: rgba(70, 224, 180, .45);
+  color: var(--mint-400);
+}
+
+.takeover-opt__bar {
+  height: .075rem;
+  border: 1px solid var(--line);
+  background: var(--bg-0);
+  box-shadow: var(--bevel-well);
+  overflow: hidden;
+}
+.takeover-opt__bar i {
+  display: block;
+  height: 100%;
+  background-color: var(--amber);
+  background-image:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, .22) 0 3px, transparent 3px 7px),
+    linear-gradient(90deg, #d88612, var(--amber) 75%, #ffd269);
+  box-shadow: 0 0 .1rem rgba(247, 167, 42, .5);
+  transition: width var(--t-med) var(--ease-out);
+}
+.takeover-opt.is-done .takeover-opt__bar i {
+  background-color: var(--mint-500);
+  background-image:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, .22) 0 3px, transparent 3px 7px),
+    linear-gradient(90deg, var(--mint-600), var(--mint-400) 75%, var(--mint-glow));
+  box-shadow: 0 0 .1rem rgba(26, 251, 185, .55);
+}
+
+.takeover-opt__body {
+  font-size: calc(.14 * var(--t));
+  color: var(--text-lo);
+}
+.takeover-opt .btn { align-self: stretch; }
+.takeover-cands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .04rem .12rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.takeover-none { margin: 0; }
+
+/* ---- folded right-edge status indicator chip (.takeover-chip) ------------------------------- */
+.takeover-chip {
+  position: fixed;
+  z-index: 60;
+  right: max(.8rem, env(safe-area-inset-right));
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: .09rem;
+  max-width: min(26rem, calc(100vw - 1.2rem));
+  padding: .085rem .14rem .085rem .1rem;
+  background:
+    linear-gradient(90deg, rgba(247, 167, 42, .14), rgba(12, 18, 16, .94) 52%);
+  border: 1px solid rgba(247, 167, 42, .65);
+  border-left: 3px solid var(--amber);
+  box-shadow: var(--bevel-top), var(--shadow-md), 0 0 .28rem rgba(247, 167, 42, .2);
+  -webkit-backdrop-filter: blur(10px) saturate(130%);
+  backdrop-filter: blur(10px) saturate(130%);
+  color: var(--text-hi);
+  font: inherit;
+  font-size: calc(.14 * var(--t));
+  line-height: 1.3;
+  text-align: left;
+  cursor: var(--sp-cursor-pointer, pointer);
+  transition: border-color var(--t-fast) var(--ease-out), box-shadow var(--t-med) var(--ease-out),
+    background-color var(--t-fast) var(--ease-out);
+}
+.takeover-chip:hover {
+  border-color: var(--mint-400);
+  border-left-color: var(--mint-400);
+  box-shadow: var(--bevel-top), var(--shadow-md), 0 0 .26rem rgba(26, 251, 185, .3);
+}
+.takeover-chip:focus-visible {
+  border-color: var(--mint-400);
+  outline: 2px solid var(--mint-400);
+  outline-offset: 2px;
+}
+
+.takeover-chip__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: .26rem;
+  height: .26rem;
+  background: linear-gradient(180deg, #ffc44d, var(--amber));
+  box-shadow: 0 0 .1rem rgba(247, 167, 42, .55);
+  color: var(--bg-0);
+  font-family: var(--font-num);
+  font-size: calc(.16 * var(--t));
+  font-weight: 800;
+}
+.takeover-chip__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--amber);
+  font-weight: 700;
+}
+.takeover-chip__state {
+  flex: 0 0 auto;
+  color: var(--text-md);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+.takeover-chip__time {
+  flex: 0 0 auto;
+  padding: .01rem .055rem;
+  border: 1px solid var(--line-2);
+  background: rgba(4, 7, 6, .7);
+  color: var(--text-lo);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: calc(.125 * var(--t));
+}
+.takeover-chip__open {
+  flex: 0 0 auto;
+  margin-left: .04rem;
+  color: var(--mint-400);
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+
+/* ---- handed-over seat switcher (.seatswitch) ------------------------------------------------ */
+.seatswitch {
+  position: fixed;
+  z-index: 58;
+  left: max(.3rem, env(safe-area-inset-left));
+  bottom: max(2.2rem, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: .04rem;
+  padding: .06rem;
+  background: var(--bg-glass-hi);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--bevel-top), var(--shadow-md);
+  -webkit-backdrop-filter: blur(10px) saturate(130%);
+  backdrop-filter: blur(10px) saturate(130%);
+  max-width: min(9rem, 30vw);
+}
+.seatswitch__tab {
+  position: relative;
+  padding: .055rem .11rem;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-lo);
+  font: inherit;
+  font-size: calc(.13 * var(--t));
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: var(--sp-cursor-pointer, pointer);
+  transition: color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out),
+    background-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
+}
+.seatswitch__tab:hover {
+  color: var(--text-hi);
+  border-color: var(--line-2);
+  background: rgba(255, 255, 255, .04);
+}
+.seatswitch__tab:focus-visible {
+  color: var(--text-hi);
+  border-color: var(--mint-400);
+  outline: none;
+}
+.seatswitch__tab.is-on {
+  color: var(--amber);
+  border-color: rgba(247, 167, 42, .55);
+  border-left: 2px solid var(--amber);
+  background: linear-gradient(90deg, rgba(247, 167, 42, .16), rgba(247, 167, 42, .04));
+  box-shadow: 0 0 .12rem rgba(247, 167, 42, .14);
+}
+
+@media (max-width: 900px) {
+  .takeover {
+    width: calc(100vw - .6rem);
+    bottom: max(.8rem, env(safe-area-inset-bottom));
+    padding: .14rem 1.32rem .14rem .16rem;
+  }
+  .takeover__opts { grid-template-columns: 1fr; }
+  .takeover-chip { right: max(.3rem, env(safe-area-inset-right)); top: 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .takeover { animation: none; }
+}

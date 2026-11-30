@@ -1,0 +1,18 @@
+import { makeMatch } from '../test/match/harness.js';
+import { createRehearsalSteps } from '../server/match/bot.js';
+const h = makeMatch({ humans: 2, seed: 104, difficulty: 'HARD', botRehearsal: 2 }).start().toPrep();
+const m = h.m;
+const ps = m.order[0];
+console.log('alivePlayers:', m.alivePlayers().map(p=>p.playerId));
+console.log('poolFor ps:', m.poolFor(ps) === m.poolFor(m.order[1]));
+const piece = ps.allChess()[0];
+const plans = ['9,4','9,5'].map(k => new Map([[piece.uid, k]]));
+const draws = [];
+const orig = m.newBattle.bind(m);
+const inputs = [];
+m.newBattle = (o, opt) => { inputs.push(o); return orig(o, opt); };
+const steps = createRehearsalSteps(m, ps, [piece], plans);
+let r; do { r = steps.next(); } while (!r.done);
+console.log('inputs count:', inputs.length);
+for (const inp of inputs) console.log('  seed:', inp.seed, 'fieldId:', inp.fieldId);
+process.exit(0);

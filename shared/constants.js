@@ -5,7 +5,7 @@ import { N_ } from './i18n.js';
 export const PROTOCOL_VERSION = 1;
 /** Release version shown to players (title screen, server banner, /healthz). Kept equal to package.json "version"
  * (test/version.test.js); PROTOCOL_VERSION above is the separate wire-format number. */
-export const APP_VERSION = '0.3.3';
+export const APP_VERSION = '0.4.0';
 /** A development build (the public `dev` branch): the title screen, the boot banner and the README say so, and
  * tools/package.mjs refuses to build a release zip from it without --allow-dev. */
 export const DEV_BUILD = /-dev$/.test(APP_VERSION);
@@ -18,17 +18,7 @@ export const DEV_BUILD = /-dev$/.test(APP_VERSION);
  */
 export const PLUGIN_API = Object.freeze({ current: 2, min: 1 });
 
-/** Four players remain the baseline for card-pool groups and hidden-core layers. Capacity includes humans and AI. */
-export const BASE_SEATS = 4;
-export const MAX_SEATS = 20;
-/**
- * The seat count a room gets when the creator does not pick one: the upstream four-player room (D034).
- * The host can still raise it to 8 / 10 / 16 / 20 before the match starts.
- */
-export const DEFAULT_SEATS = BASE_SEATS;
-export const ROOM_CAPACITIES = Object.freeze([4, 8, 10, 16, 20]);
-/** One independent 机变 page per fixed group; card indexes are local to its six positions. */
-export const MAX_DRAFT_CARDS = 6;
+export const MAX_SEATS = 4;
 /**
  * Spectator seats of a co-op room (community report #26, owner's decision 2026-10-04) — a remake feature: the official
  * room has 1–4 players and no spectator seat (there only eliminated players and 联防 bystanders watch, research 09 §3.1).
@@ -36,6 +26,37 @@ export const MAX_DRAFT_CARDS = 6;
  * server/match/match/watch.js addSpectator).
  */
 export const MAX_SPECTATORS = 2;
+/**
+ * The most spectator seats one server may offer (SP_MAX_SPECTATORS / lobby option `maxSpectators`).
+ * MAX_SPECTATORS stays the default. 0 is not "spectating off".
+ */
+export const SPECTATOR_SEATS_CAP = 8;
+
+/**
+ * A seat count the server may advertise (an integer in 1…SPECTATOR_SEATS_CAP), or null.
+ * @param {unknown} n
+ * @returns {number | null}
+ */
+export function acceptedSpectatorSeats(n) {
+  const v = typeof n === 'number' ? n : NaN;
+  return Number.isSafeInteger(v) && v >= 1 && v <= SPECTATOR_SEATS_CAP ? v : null;
+}
+
+/**
+ * The spectator seats to show or enforce: a configured count, otherwise MAX_SPECTATORS.
+ * An old server that omits the field, and an unusable value (0, junk, above the cap), both land here.
+ * @param {unknown} n
+ * @returns {number}
+ */
+export function spectatorSeatLimit(n) {
+  return acceptedSpectatorSeats(n) ?? MAX_SPECTATORS;
+}
+/**
+ * The most candidate layouts one bot prep rehearses (server/match/bot.js arrangeSteps): up to 8 of its own plus the
+ * other lineups' (Final Assault damage lineups and spaced plans, co-op alternatives); a delegated rehearsal's answer
+ * names one of them (protocol 'b.rehearsalResult').
+ */
+export const REHEARSAL_MAX_CANDIDATES = 16;
 /**
  * 重刷本局 (PR #860, DESIGN §28.21 [ASSUMED]): each seat may open one setup-reroll vote per this many ms. Shared so the
  * client's refusal toast (ui/toasts.js) names the server's value (server/match/match/setupVote.js).
@@ -56,6 +77,7 @@ export const PHASE = Object.freeze({
   LOBBY: 'LOBBY',
   INFO_CHECK: 'INFO_CHECK',
   BAND_DRAFT: 'BAND_DRAFT',
+  CUSTOM_CHECK: 'CUSTOM_CHECK',
   BATTLE_CHECK: 'BATTLE_CHECK',
   ROUND_START: 'ROUND_START',
   SP_DRAFT: 'SP_DRAFT',
@@ -69,7 +91,7 @@ export const PHASE = Object.freeze({
 });
 
 export const PHASE_NAMES = {
-  LOBBY: N_('等待中'), INFO_CHECK: N_('确认本局信息'), BAND_DRAFT: N_('选择策略'), BATTLE_CHECK: N_('协议启动'),
+  LOBBY: N_('等待中'), INFO_CHECK: N_('确认本局信息'), BAND_DRAFT: N_('选择策略'), CUSTOM_CHECK: N_('选择自编'), BATTLE_CHECK: N_('协议启动'),
   ROUND_START: N_('回合开始'), SP_DRAFT: N_('机变阶段'), PREP: N_('休整期'), COMBAT: N_('作战中'), UNITE: N_('联防阶段'),
   SETTLE: N_('结算'), FINAL_ASSAULT: N_('最终攻势'), HIDDEN_CORE: N_('隐秘核心'), RESULT: N_('模拟结束'),
 };
@@ -116,6 +138,30 @@ export const SKILL_SUMMON_START_DEPLOY = true;
  */
 export const BOND_LAYER_CAP = 999;
 
+/** Preview pen upper zone anchor row ((18,7); the lower anchor is (15,7)) and the client's row offsets. */
+const PEN_UPPER_ROW = 18;
+const PREVIEW_ROW_OFFSET = 6;
+const PREVIEW_ROW_OFFSET_LEADER = 13;
+
+/**
+ * 'upper' | 'lower' preview zone of a route start (client `AutoChessEnemyPreviewManager`, research 08 §4.2) — the
+ * enemy previews (server/match/waves.js) and 鸭爵's lower-lane rule (content/bands/meta.js, GitHub #839): target row =
+ * start row + 6 (leader rounds: + 13); the zone is the Manhattan-nearest anchor among those with anchor row ≤ target
+ * row — (18,7) upper, (15,7) lower — so only a target row ≥ 18 reaches the upper zone: normal fields row 12 (upper
+ * gate (12,10); rows 9–11 lower), boss fields row 5 (rows 2–4 lower: the leaders at (3,x)/(4,x) and the (2,10) gate).
+ * A target below row 15 has no zone (the client picks a random pen tile) and is reported 'lower'.
+ * @param {number[]|null} start [row, col]
+ * @param {boolean} [leader] leader / hidden round (default: a boss-field row, ≤ 8)
+ */
+export function gateOf(start, leader) {
+  const r = Array.isArray(start) ? start[0] : null;
+  if (!Number.isFinite(r)) return 'lower';
+  const lead = typeof leader === 'boolean' ? leader : r <= 8;
+  const target = r + (lead ? PREVIEW_ROW_OFFSET_LEADER : PREVIEW_ROW_OFFSET);
+  // both anchors share col 7, so with target ≥ 18 the upper one is always the nearer; below it only (15,7) qualifies
+  return target >= PEN_UPPER_ROW ? 'upper' : 'lower';
+}
+
 /**
  * The layers a gain of `n` actually adds to a bond holding `before` under BOND_LAYER_CAP: min(n, cap − before), never
  * negative (a count already at or over the cap gains 0 and is never lowered); 0 for a non-positive / non-finite `n`
@@ -157,12 +203,6 @@ export const ERR = Object.freeze({
   ROOM_NOT_FOUND: 'ROOM_NOT_FOUND',
   ROOM_FULL: 'ROOM_FULL',
   SERVER_FULL: 'SERVER_FULL',     // the online cap (SP_MAX_ONLINE) has no seat for a new player
-  // 我们的分支：服务器允许的 AI 队友上限（room.setAiLimit）
-  AI_LIMIT: 'AI_LIMIT',
-  // 我们的分支：服主要求完整预缓存（素材目录缺文件）
-  ASSET_CACHE_REQUIRED: 'ASSET_CACHE_REQUIRED',
-  // 我们的分支：服务器带宽紧急保护已开启
-  SERVER_EMERGENCY: 'SERVER_EMERGENCY',
   ROOM_STARTED: 'ROOM_STARTED',
   // a fixed alliance key (--room-code): one room at a time can hold it
   ROOM_CODE_TAKEN: 'ROOM_CODE_TAKEN',
@@ -181,8 +221,6 @@ export const ERR = Object.freeze({
   TEMP_NOT_EMPTY: 'TEMP_NOT_EMPTY',
   ELIMINATED: 'ELIMINATED',
   SPECTATOR: 'SPECTATOR',         // a spectator seat only watches (MAX_SPECTATORS)
-  // room.recruit (docs/ADMIN.md §4.4 OneBot 群招募): the server has no OneBot group configured, or its connection is down
-  ONEBOT_UNAVAILABLE: 'ONEBOT_UNAVAILABLE',
   // room.setPlugins (DESIGN §32): a plugin this server has not installed; one a room cannot switch on in this version
   // (not a cosmetic or content plugin it loads, not of the room's scope, or not allowed by the server owner's
   // plugins/config.json); a requirement missing or out of range, or a load-order cycle; two plugins in conflict; a set
@@ -225,14 +263,10 @@ export const ERR_TEXT = {
   BAD_MSG: N_('无效的请求'), RATE: N_('操作过于频繁'), NOT_IN_ROOM: N_('你不在房间中'), ROOM_NOT_FOUND: N_('未找到该同盟密钥对应的房间'),
   ROOM_FULL: N_('房间已满'), SERVER_FULL: N_('服务器已满'), ROOM_STARTED: N_('模拟已开始'), NOT_HOST: N_('只有房主可以操作'), NOT_READY: N_('仍有玩家未就绪'),
   ROOM_CODE_TAKEN: N_('固定同盟密钥已被另一个房间占用，请先关闭那个房间'),
-  AI_LIMIT: N_('已达到服务器允许的 AI 队友上限'),
-  ASSET_CACHE_REQUIRED: N_('服主要求完整预缓存，请先在「预缓存」中导入当前素材目录并补齐全部文件，再创建、加入、最快匹配或观战。'),
-  SERVER_EMERGENCY: N_('服务器带宽紧急保护已开启，请等待恢复'),
   WRONG_PHASE: N_('当前阶段无法进行该操作'), NO_FUNDS: N_('资金不足'), HAND_FULL: N_('整备区已满'), BOARD_FULL: N_('已达到部署上限'),
   BAD_TILE: N_('无法部署在该位置'), BAD_TARGET: N_('无效的目标'), SOLD_OUT: N_('已售出'), MAX_LEVEL: N_('调度中心已达最高等级'),
   NOT_YOUR_TURN: N_('尚未轮到你'), ALREADY: N_('已完成该操作'), TEMP_NOT_EMPTY: N_('临时整备区不为空'), ELIMINATED: N_('你已被淘汰'),
   SPECTATOR: N_('观战中无法进行该操作'), INTERNAL: N_('服务器内部错误'),
-  ONEBOT_UNAVAILABLE: N_('群招募当前不可用，请联系服主在后台检查 OneBot 设置'),
   PLUGIN_UNKNOWN: N_('本服务器没有安装该插件'), PLUGIN_BLOCKED: N_('该插件不能在房间中启用'), PLUGIN_DEPENDENCY: N_('缺少该插件需要的其他插件'),
   PLUGIN_CONFLICT: N_('所选插件互相冲突'), PLUGIN_LIMIT: N_('所选插件的素材总量超出本服务器的上限'),
   PLUGIN_RULE_CONFLICT: N_('两个插件把同一个规则开关设成了不同的选项'),
@@ -249,7 +283,7 @@ export const ERR_TEXT = {
   TEST_DISABLED: N_('测试模式未开启'),
   TEST_FORBIDDEN: N_('这不是测试房间'),
   VERSION_UNKNOWN: N_('本服务器没有启用该版本'),
-  VERSION_UNSUPPORTED: N_('该版本不能用于当前房间（例如房间开着改变玩法的插件）'),
+  VERSION_UNSUPPORTED: N_('该版本不能用于当前房间，请检查模拟方式与插件支持的版本'),
   VERSION_VOTE: N_('切换版本投票进行中，请等投票结束'),
 };
 

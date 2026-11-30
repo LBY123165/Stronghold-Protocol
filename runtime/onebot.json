@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "enabled": true,
+  "mode": "server",
+  "url": "",
+  "token": "123",
+  "groups": [],
+  "template": "【卫戍协议：盟约】房主 {host} 的房间 {room} 招募中（{players}/{capacity} 人），难度 {difficulty}。点击直接加入：{link}\n或在游戏大厅输入密钥 {room} 加入！",
+  "cooldownSec": 60,
+  "linkBase": ""
+}

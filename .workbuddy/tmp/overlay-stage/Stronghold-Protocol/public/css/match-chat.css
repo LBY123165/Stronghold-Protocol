@@ -1,0 +1,407 @@
+/* ==========================================================================================
+   match-chat.css — PRTS Tactical Comms Drawer & In-Match Text Channel
+   Independent text conversation. The game-specific corner sets the anchor; no global button/layout overrides.
+   ========================================================================================== */
+
+.mchat-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: max(.08rem, 4px);
+  min-width: max(1.05rem, 32px, calc(76px * var(--sp-ui, 1)));
+  min-height: max(.48rem, 32px, calc(34px * var(--sp-ui, 1)));
+  padding: .06rem .12rem;
+  flex: none;
+  background-color: rgba(11, 18, 15, .9);
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, 0) 50%, rgba(0, 0, 0, .2));
+  border: 1px solid rgba(70, 224, 180, .38);
+  border-radius: .04rem;
+  box-shadow: var(--bevel-top), 0 .04rem .14rem rgba(0, 0, 0, .44);
+  -webkit-backdrop-filter: blur(8px) saturate(125%);
+  backdrop-filter: blur(8px) saturate(125%);
+  color: var(--mint-400);
+  font-size: max(calc(.16 * var(--t)), 12px);
+  font-weight: 700;
+  letter-spacing: .04em;
+  line-height: 1.2;
+  transition: background-color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out), box-shadow var(--t-med) var(--ease-out), transform var(--t-fast) var(--ease-out);
+}
+.mchat-toggle .icon {
+  flex: none;
+  width: max(.24rem);
+  height: max(.24rem);
+  filter: drop-shadow(0 0 .06rem rgba(26, 251, 185, .28));
+}
+.mchat-toggle:hover,
+.mchat-toggle.is-open {
+  background-color: rgba(21, 52, 41, .94);
+  border-color: var(--mint-400);
+  color: #fff;
+  box-shadow: var(--bevel-top), 0 0 .2rem rgba(26, 251, 185, .3), 0 .06rem .18rem rgba(0, 0, 0, .48);
+}
+.mchat-toggle:active { transform: translateY(1px); }
+.mchat-toggle.has-unread {
+  border-color: var(--mint-400);
+  box-shadow: var(--bevel-top), 0 0 .18rem rgba(26, 251, 185, .26);
+}
+.mchat-toggle:focus-visible,
+.mchat-panel button:focus-visible {
+  outline: 2px solid var(--mint-400);
+  outline-offset: 3px;
+}
+
+.mchat-toggle__badge {
+  position: absolute;
+  right: -.06rem;
+  top: -.09rem;
+  min-width: max(.21rem);
+  padding: .02rem .05rem;
+  border: 1px solid #07130e;
+  border-radius: 10px;
+  background: linear-gradient(180deg, var(--mint-400), var(--mint-500));
+  box-shadow: 0 0 .12rem rgba(26, 251, 185, .65), 0 2px 4px rgba(0, 0, 0, .5);
+  color: var(--text-on-mint);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: max(calc(.11 * var(--t)), 10px);
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: center;
+}
+
+/* ---- floating tactical comms drawer (.mchat-panel) ------------------------------------------ */
+.mchat-panel {
+  position: fixed;
+  z-index: 75;
+  left: var(--mchat-left, max(.24rem, var(--sa-l, 0px)));
+  bottom: var(--mchat-bottom, max(1.64rem, 90px));
+  width: min(max(5rem, 32px, calc(360px * var(--sp-ui, 1))), calc(100vw - 24px));
+  max-height: min(5.35rem, calc(100vh - var(--mchat-bottom, max(1.64rem, 90px)) - max(.2rem, 10px) - var(--sa-t, 0px)));
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgba(70, 224, 180, .42);
+  border-top: 2px solid var(--mint-500);
+  border-radius: .05rem;
+  background:
+    radial-gradient(95% 55% at 50% 0%, rgba(70, 224, 180, .07), transparent 68%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .01) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, rgba(16, 24, 21, .92), rgba(8, 13, 11, .96));
+  box-shadow: var(--bevel-top), var(--shadow-lg), 0 0 .38rem rgba(26, 251, 185, .12);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(135%);
+  color: var(--text-hi);
+  pointer-events: auto;
+  animation: mchat-panel-in var(--t-fast) var(--ease-out);
+}
+@supports (height: 100dvh) {
+  .mchat-panel { max-height: min(5.35rem, calc(100dvh - var(--mchat-bottom, max(1.64rem, 90px)) - max(.2rem, 10px) - var(--sa-t, 0px))); }
+}
+@keyframes mchat-panel-in {
+  from { opacity: 0; transform: translateY(.08rem) scale(.985); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mchat-panel { animation: none; }
+}
+
+.mchat-panel__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: .1rem;
+  padding: max(.06rem, 4px) max(.12rem, 8px);
+  border-bottom: 1px solid rgba(70, 224, 180, .18);
+  background:
+    repeating-linear-gradient(-55deg, rgba(70, 224, 180, .045) 0 2px, transparent 2px 7px),
+    linear-gradient(90deg, rgba(28, 62, 48, .52), rgba(14, 24, 20, .42));
+}
+.mchat-panel__head > b {
+  display: flex;
+  align-items: center;
+  gap: .08rem;
+  font-size: max(calc(.18 * var(--t)), 12px);
+  font-weight: 700;
+  letter-spacing: .05em;
+  color: var(--text-hi);
+}
+.mchat-panel__head .icon {
+  width: max(.23rem);
+  height: max(.23rem);
+  color: var(--mint-400);
+  filter: drop-shadow(0 0 .08rem rgba(26, 251, 185, .36));
+}
+
+.mchat-panel__close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: max(.32rem);
+  height: max(.32rem);
+  border: 1px solid var(--line-2);
+  border-radius: .03rem;
+  background: rgba(6, 11, 9, .82);
+  color: var(--text-md);
+  font-size: 20px;
+  line-height: 1;
+  transition: color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out),
+    background-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
+}
+.mchat-panel__close:hover {
+  color: #fff;
+  border-color: var(--mint-500);
+  background: rgba(24, 52, 42, .85);
+  box-shadow: 0 0 .12rem rgba(26, 251, 185, .24);
+}
+
+/* ---- message stream & tactical sender tags -------------------------------------------------- */
+.mchat-panel__messages {
+  flex: 1 1 auto;
+  min-height: 44px;
+  min-height: min(1.05rem, 54px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: max(.06rem, 5px) max(.12rem, 8px);
+  scrollbar-width: thin;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.mchat-line {
+  position: relative;
+  margin-bottom: max(.08rem, 5px);
+  padding: .05rem .08rem .055rem .1rem;
+  border-left: 2px solid rgba(70, 224, 180, .32);
+  background: linear-gradient(90deg, rgba(255, 255, 255, .03), rgba(255, 255, 255, .008) 85%, transparent);
+  font-size: max(calc(.15 * var(--t)), 11px);
+  line-height: 1.38;
+}
+.mchat-line:last-child { margin-bottom: 0; }
+.mchat-line.is-spectator {
+  border-left-color: rgba(154, 212, 255, .42);
+  background: linear-gradient(90deg, rgba(154, 212, 255, .04), transparent 85%);
+}
+
+.mchat-line__who {
+  display: flex;
+  align-items: center;
+  gap: max(.04rem, 3px);
+  min-width: 0;
+}
+.mchat-line__avatar { --pa: max(.3rem); }
+
+.mchat-line__group {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: max(.18rem);
+  height: max(.18rem);
+  padding: 0 .03rem;
+  color: #07120e;
+  background: var(--pool-group-color);
+  border: 1px solid rgba(4, 8, 7, .72);
+  border-radius: 2px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .4);
+  font-family: var(--font-num);
+  font-size: max(calc(.11 * var(--t)), 9px);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.mchat-line__seat {
+  flex: none;
+  padding: .01rem .04rem;
+  border: 1px solid rgba(102, 152, 134, .24);
+  border-radius: 2px;
+  background: rgba(4, 8, 7, .65);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: max(calc(.10 * var(--t)), 9px);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text-lo);
+}
+.mchat-line.is-spectator .mchat-line__seat {
+  border-color: rgba(154, 212, 255, .28);
+  color: var(--ice);
+}
+
+.mchat-line__who > b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--mint-400);
+  font-size: max(calc(.125 * var(--t)), 10px);
+  font-weight: 700;
+}
+.mchat-line.is-spectator .mchat-line__who > b { color: var(--ice); }
+
+.mchat-line > p {
+  margin: max(.01rem, 1px) 0 0;
+  color: var(--text-hi);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mchat-panel__empty {
+  margin: max(.25rem, 12px) 0;
+  color: var(--text-dim);
+  text-align: center;
+  font-size: max(calc(.15 * var(--t)), 12px);
+  letter-spacing: .03em;
+}
+
+.mchat-panel__latest {
+  padding: max(.06rem, 4px);
+  flex: none;
+  background: linear-gradient(90deg, rgba(19, 80, 64, .75), rgba(10, 42, 33, .9));
+  border: 0;
+  border-top: 1px solid rgba(70, 224, 180, .42);
+  color: var(--mint-400);
+  font-size: max(calc(.12 * var(--t)), 11px);
+  font-weight: 700;
+  letter-spacing: .03em;
+  transition: background-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out);
+}
+.mchat-panel__latest:hover {
+  color: #fff;
+  background: rgba(39, 157, 126, .42);
+}
+
+/* ---- compose bar & transmit control (.mchat-panel__foot) ------------------------------------ */
+.mchat-panel__foot {
+  flex: none;
+  padding: max(.06rem, 5px) max(.12rem, 8px);
+  border-top: 1px solid rgba(70, 224, 180, .18);
+  background: rgba(5, 9, 8, .72);
+}
+.mchat-panel__compose {
+  display: flex;
+  align-items: stretch;
+  gap: max(.08rem, 5px);
+}
+.mchat-panel__compose textarea {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: max(.58rem, 32px, calc(40px * var(--sp-ui, 1)));
+  resize: none;
+  padding: max(.06rem, 5px) max(.08rem, 6px);
+  border: 1px solid var(--line-2);
+  border-radius: .03rem;
+  background: var(--bg-well);
+  box-shadow: var(--bevel-well);
+  color: var(--text-hi);
+  font: inherit;
+  font-size: max(calc(.15 * var(--t)), 11px);
+  line-height: 1.32;
+  user-select: text;
+  -webkit-user-select: text;
+  transition: border-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
+}
+.mchat-panel__compose textarea::placeholder { color: var(--text-dim); }
+.mchat-panel__compose textarea:focus {
+  outline: none;
+  border-color: var(--mint-500);
+  box-shadow: var(--bevel-well), 0 0 0 1px rgba(70, 224, 180, .35), 0 0 .14rem rgba(26, 251, 185, .14);
+}
+.mchat-panel__compose textarea:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.mchat-panel__send {
+  min-width: max(.62rem, 32px, calc(46px * var(--sp-ui, 1)));
+  padding: .06rem .1rem;
+  border: 1px solid var(--mint-500);
+  border-radius: .03rem;
+  background-color: rgba(19, 80, 64, .78);
+  background-image:
+    repeating-linear-gradient(-55deg, rgba(0, 0, 0, .16) 0 2px, transparent 2px 6px),
+    linear-gradient(180deg, rgba(100, 247, 206, .18), transparent 55%);
+  box-shadow: var(--bevel-top);
+  color: var(--mint-400);
+  font-size: max(calc(.14 * var(--t)), 11px);
+  font-weight: 700;
+  letter-spacing: .04em;
+  transition: background-color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
+}
+.mchat-panel__send:not(:disabled):hover {
+  background-color: var(--mint-500);
+  border-color: #9bfce0;
+  color: var(--text-on-mint);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 0 .18rem rgba(26, 251, 185, .38);
+}
+.mchat-panel__send:disabled {
+  opacity: .42;
+  border-color: var(--line-2);
+  background-color: rgba(16, 24, 21, .7);
+  background-image: none;
+  color: var(--text-dim);
+  cursor: not-allowed;
+}
+
+.mchat-panel__hint {
+  display: flex;
+  justify-content: space-between;
+  gap: .08rem;
+  margin-top: max(.05rem, 3px);
+  color: var(--text-dim);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: max(calc(.10 * var(--t)), 9px);
+}
+.mchat-panel__hint .is-over {
+  color: var(--red-premium);
+  font-weight: 700;
+}
+
+.sp-coarse .mchat-toggle { min-height: 44px; }
+.sp-coarse .mchat-panel__compose textarea { font-size: max(calc(.16 * var(--t)), 16px); }
+
+/* The independent entry joins the upstream 0.3.3 corner's own flex row (the AI-participation button, the emote wheel
+   and the gear buttons): it is the row's first item, so it needs no absolute positioning of its own. */
+.gm.has-chat {
+  --chat-entry-height: max(.48rem, 32px, calc(34px * var(--sp-ui, 1))); --chat-gear-height: .56rem;
+  --chat-corner-top: calc(.34rem + max(1.51rem, 32px, calc(72px * var(--sp-ui, 1))) * 55 / 151 + var(--chat-entry-height));
+}
+.sp-coarse .gm.has-chat { --chat-entry-height: max(.48rem, 32px, calc(44px * var(--sp-ui, 1))); }
+.gm.has-chat .gm__chat {
+  width: max(1.51rem, 32px, calc(72px * var(--sp-ui, 1))); min-width: 0;
+  align-self: flex-end;
+}
+/* An open original emote panel must leave the independent chat entry clickable. */
+.gm.has-chat .ewheel__panel { bottom: calc(100% + .22rem + var(--chat-entry-height)); }
+.gm.has-chat .team--many { bottom: calc(var(--chat-corner-top) + .16rem); }
+.gm.has-chat .dpanel:not(.dpanel--right) { bottom: calc(var(--chat-corner-top) + .14rem); }
+.mchat-away-entry { position: fixed; z-index: 75; left: max(.24rem, var(--sa-l, 0px)); bottom: max(.24rem, var(--sa-b, 0px)); }
+/* Upstream 0.3.3's exclusive dialogs (the 「协议已失效」 plate, ui/downedPlate.js) live inside the game screen's own
+   stacking context (.screen, z-index 1), so their veil only covers the screen's own elements. The match chat layer is
+   mounted beside the screen (app root, z-index 75), so it would float above that veil and stay clickable through it.
+   Upstream marks the document with `sp-modal-open` while a modal owns the screen (the same hook theme.css uses to
+   hide the rotate hint); the match chat layer yields to it, exactly as the game's own corner controls do. The
+   waiting-room panel (.mchat-panel--lobby) sits inside its own screen and is already below the screen's dialogs. */
+html.sp-modal-open .mchat-away-entry,
+html.sp-modal-open .mchat-panel:not(.mchat-panel--lobby) { display: none; }
+.mchat-brief-entry { margin-right: auto; }
+.mchat-draft-entry { width: 100%; }
+@media (max-height: 600px) and (pointer: coarse), (max-height: 600px) and (any-pointer: coarse) {
+  .gm.has-chat { --chat-corner-top: calc(.34rem + max(1.51rem, 32px, calc(96px * var(--sp-ui, 1))) * 55 / 151 + 44px); }
+  .gm.has-chat { --chat-gear-height: max(.56rem, 32px, calc(34px * var(--sp-ui, 1))); }
+}
+@media (max-width: 767px) {
+  .gm.has-chat { --chat-corner-top: calc(.44rem + max(1.51rem, 32px, calc(72px * var(--sp-ui, 1))) * 55 / 151 + .56rem + max(.48rem, 32px, calc(34px * var(--sp-ui, 1)))); }
+  .gm.has-chat .ewheel__panel { bottom: calc(100% + .32rem + var(--chat-entry-height) + var(--chat-gear-height)); }
+}
+@media (max-width: 767px) and (pointer: coarse), (max-width: 767px) and (any-pointer: coarse) {
+  .gm.has-chat { --chat-corner-top: calc(.44rem + max(1.51rem, 32px, calc(96px * var(--sp-ui, 1))) * 55 / 151 + max(.56rem, 32px, calc(34px * var(--sp-ui, 1))) + 44px); }
+}
+@media (max-height: 460px) {
+  .mchat-panel { width: min(360px, calc(100vw - 24px)); }
+  .mchat-panel__head { padding-top: 4px; padding-bottom: 4px; }
+  .mchat-panel__foot { padding-top: 5px; padding-bottom: 5px; }
+}

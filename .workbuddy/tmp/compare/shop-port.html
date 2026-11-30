@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>商店栏：v0.3.3 移植对照</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 30px 40px 60px; background: #080b0a; color: #e6efec;
+         font: 14px/1.65 "Microsoft YaHei", system-ui, sans-serif; }
+  h1 { margin: 0 0 6px; font-size: 23px; }
+  .sub { margin: 0 0 26px; color: #8fa5a0; font-size: 13px; }
+  h2 { margin: 36px 0 12px; font-size: 16px; color: #35e0b4; display: flex; align-items: center; gap: 9px; }
+  h2::before { content: ''; width: 3px; height: 15px; background: #35e0b4; }
+  figure { margin: 0 0 14px; background: #0d1311; border: 1px solid #1e2b27; border-radius: 6px; overflow: hidden; }
+  figure img { display: block; width: 100%; }
+  figcaption { padding: 8px 14px; font-size: 12.5px; color: #9db3ad; border-top: 1px solid #1a2421; display: flex; justify-content: space-between; gap: 12px; }
+  figcaption b { color: #e6efec; font-weight: 600; }
+  .bad { color: #ff8f7a; } .good { color: #4ee0b0; } .dim { color: #8fa5a0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid #182320; vertical-align: top; }
+  th { color: #7f9a93; background: #0c1210; font-weight: 600; }
+  code { background: #101a17; padding: 1px 5px; border-radius: 3px; color: #7fe6c6; font-size: 12px; }
+  .note { margin-top: 22px; padding: 13px 16px; background: #0b1512; border-left: 3px solid #2d6b58; color: #a9bfb9; font-size: 13px; }
+  .note b { color: #e6efec; }
+</style>
+</head>
+<body>
+  <h1>商店栏：把 v0.3.3 的实现搬回来</h1>
+  <p class="sub">同一台机器、同一个调试页（<code>dev/game-mock.html?phase=PREP</code>）、同一批素材；只换了 <code>css/screens/game-shop.css</code></p>
+
+  <h2>一、盟约（act2）模式：观感基本一致</h2>
+  <figure>
+    <img src="shop-before-act2.png" alt="改前" />
+    <figcaption><b>改前（0.4.0 + 我上次加的“深度层”）</b><span class="dim">坞体四角括标、卡片顶光、悬停抬起</span></figcaption>
+  </figure>
+  <figure>
+    <img src="shop-after-act2.png" alt="改后" />
+    <figcaption><b>改后（v0.3.3 原样）</b><span class="good">深度层已移除，回到旧版的平面观感</span></figcaption>
+  </figure>
+  <p class="sub dim">这一层两版本来就差得不多（边框颜色、`--tc` 混色比例、投影），真正的可见变化是把上一轮我加的括标/光泽去掉了。</p>
+
+  <h2>二、规程模式（默认版本）：换样式之前就先坏了</h2>
+  <figure>
+    <img src="shop-before-reg.png" alt="规程改前" />
+    <figcaption><b>规程 · 改前</b><span class="bad">名字（蕾缪安／歌蕾蒂娅／灰毫／哈洛德／M3 茧甲）被画面下边缘裁掉</span></figcaption>
+  </figure>
+  <figure>
+    <img src="shop-after-reg.png" alt="规程改后" />
+    <figcaption><b>规程 · 改后</b><span class="good">坞体让出 26px，名字完整落在卡内</span></figcaption>
+  </figure>
+
+  <h2>三、这次到底改了什么</h2>
+  <table>
+    <thead><tr><th>文件</th><th>改动</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>css/screens/game-shop.css</code></td>
+        <td>整份换成 <code>v0.3.3</code> 的 240 行实现 + 17 条兼容规则</td>
+        <td>商店坞、卡片、LEVEL 卡、冻结/刷新、资金卡、收起全部回到旧版；兼容层只补 0.4.0 新 DOM 用到的元素（规程空卡、主题卡框、重复干员特效、商店背景层、部署折叠加），否则它们会完全掉样式</td>
+      </tr>
+      <tr>
+        <td><code>css/screens/game-reghud.css</code></td>
+        <td>末尾加 1 条 <code>.shopbar--reg</code> 下内边距</td>
+        <td>规程商店的名字条是零高度锚点、挂在卡片底边之外，1080p 下必然被裁；让出 26px 后名字完整</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="note">
+    <b>为什么规程模式换样式几乎没反应：</b>规程的商店不是 <code>game-shop.css</code> 画的，而是 <code>css/screens/game-reghud.css</code> 里那套官方预制实现（<code>.shopbar--reg</code> / <code>.scard--reg</code>，卡片走 <code>shopBar.js</code> 的 <code>reg</code> 分支，带官方图层和名字条）。<br /><br />
+    <b>所以“彻底搬 0.3.3 商店”还剩一步：</b>要让规程也用旧版卡片，得改 <code>shopBar.js</code> 的 <code>reg</code> 分支（不再走预制图层），那是放弃官方预制外观的取舍，不是 CSS 能替你做决定的。
+  </div>
+</body>
+</html>

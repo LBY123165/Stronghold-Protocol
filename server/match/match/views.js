@@ -4,10 +4,13 @@
 // coming enemies; in a boss round's prep on the player's half of the boss field).
 // Installed on Match.prototype by server/match/Match.js (a method container: never instantiated; `this` is the match).
 
+import { itemProgress, equippedItemProgress } from '../itemProgress.js';
+import { garrisonShowTags, itemShowTags } from '../showTags.js';
 import { PHASE, GEO } from '../../../shared/constants.js';
 import { TEST_PUBLIC_LOG } from '../../../shared/testMode.js';
 import { boardOrder, pieceDir } from '../board.js';
 import { bondList, offBondCounts } from '../bondsMeta.js';
+import { commandBondOverrides } from '../bandCommands.js';
 import { cardView } from '../choices.js';
 import { bountySpawns, previewOf } from '../waves.js';
 import { timelineAt } from '../fields.js';
@@ -21,6 +24,9 @@ function auditClock(at, startedAt) {
   if (!Number.isFinite(stamp) || !Number.isFinite(start)) return 0;
   return Math.max(0, stamp - start);
 }
+
+/** How many of the ascending thresholds `v` reaches (0: none). @param {number} v @param {readonly number[]} steps */
+export const levelOf = (v, steps) => steps.reduce((n, step) => (v >= step ? n + 1 : n), 0);
 
 /** A reported capsule numerator clamped to its denominator, else null (unknown — never a fabricated 0). */
 const finiteOrNull = (v, cap = Infinity) => {
@@ -47,12 +53,13 @@ export class MatchViews {
     if (!ps.alive) return 'dead';
     switch (this.phase) {
       case PHASE.INFO_CHECK: return ps.infoReady ? 'ready' : 'deciding';
+      case PHASE.CUSTOM_CHECK: return ps.diyBring != null ? 'ready' : 'deciding';
       case PHASE.BAND_DRAFT:
         if (this.draft && this.draft.picks[ps.playerId]) return 'ready';
-        return this.draft && this.draftTurn(ps.playerId) === ps.playerId ? 'deciding' : 'acting';
+        return this.draft && this.draftTurn() === ps.playerId ? 'deciding' : 'acting';
       case PHASE.SP_DRAFT:
         if (this.sp && this.sp.picks[ps.playerId] != null) return 'ready';
-        return this.sp && this.spTurn(ps.playerId) === ps.playerId ? 'deciding' : 'acting';
+        return this.sp && this.spTurn() === ps.playerId ? 'deciding' : 'acting';
       case PHASE.PREP: return ps.ready ? 'ready' : 'acting';
       case PHASE.COMBAT: case PHASE.FINAL_ASSAULT: case PHASE.HIDDEN_CORE: {
         const f = this.fields.find((x) => x.players.includes(ps.playerId));
@@ -91,22 +98,18 @@ export class MatchViews {
         voters: this.setupVote.voters.slice(),
         agreed: [...this.setupVote.agreed],
       } : null,
-      // 断线接管投票 (GitHub #338 follow-up): the open vote about a disconnected seat, and the seat that waits
-      // for the room's decision. Absent when there is none, so a normal m.public stays identical.
-      ...(this.takeoverVote ? { takeoverVote: this.takeoverVoteView() } : {}),
-      ...(this.takeoverPending ? { takeoverPending: this.takeoverPendingView() } : {}),
       factions: this.factions.slice(),
       disabledBonds: [...new Set([...this.disabledBonds, ...this.staticInactiveBonds])].sort(),
       drawnDisabledBonds: this.disabledBonds.slice(),
       bannedChess: this.bannedChess.slice(),
+      ...(this.gd.regulationBondDraw ? { bondDraw: 'regulation' } : {}),
+      ...(this.bondChoice ? { bondChoice: { groups: this.bondChoice.groups.map(g => g.slice()), picked: this.bondChoice.picked } } : {}),
       bossId: this.bossId,
       hiddenBossId: this.hiddenBossId,
       bossRound: this.gd.bossRound,
       hiddenRound: this.gd.hiddenRound,
       bossPairs: this.bossWaves ? this.bossWaves.map(w => w.players.slice()) : this.bossPairs ? this.bossPairs.map(ids => ids.slice()) : null,
       spRound: this.gd.spRounds().includes(this.round),
-      playerCount: this.order.length,
-      poolGroups: this.poolGroups.map(({ id, playerIds, scale }) => ({ id, playerIds: playerIds.slice(), scale })),
       // DESIGN §14: 'client' = battles are simulated by the browsers (b.start specs), 'server' = legacy streaming
       combatMode: this.clientCombat ? 'client' : 'server',
       // solo pause (g.pause, DESIGN §14): the battle, its field clock and every deadline are frozen while true
@@ -123,14 +126,15 @@ export class MatchViews {
         bandId: ps.bandId,
         shopLevel: ps.shop.level,
         boardCount: ps.deployCount,
-        ready: this.phase === PHASE.INFO_CHECK ? ps.infoReady : ps.ready,
+        ready: this.phase === PHASE.INFO_CHECK ? ps.infoReady : this.phase === PHASE.CUSTOM_CHECK ? ps.diyBring != null : ps.ready,
         // the strip of a teammate watching this player (DESIGN §20.15): every bond with members, layers or an active tier
         // (= the player's own m.private list without thresholds / countsHand — the client reads those from bonds.json),
         // this round's in-battle gains included once the COMBAT phase ended (PlayerState.bondsView); [] once eliminated —
         // nobody can watch an eliminated player (g.watch refuses them, they have no field) and the result screen reads
         // m.result's own bonds, so their layers would only cost every m.public bytes for the rest of the match
-        // (the mode-off bonds with members included, `off: true`, as in m.private — bondsMeta.offBondCounts)
-        bonds: ps.alive ? bondList(this.gd, ps.bondsView(), { off: offBondCounts(ps.gd || this.gd, ps) }) : [],
+        // (the mode-off bonds with members included, `off: true`, as in m.private — bondsMeta.offBondCounts).
+        // A 规程 replacement adds `effectId` and, when that bond has no members yet, a zero row the strip does not draw.
+        bonds: ps.alive ? bondList(this.gd, ps.bondsView(), { tempLayers: ps.tempLayers, off: offBondCounts(ps.gd || this.gd, ps), effectOverrides: commandBondOverrides(ps) }) : [],
         fieldId: this.fieldOf(ps),
         status: this.statusOf(ps),
         autoplay: ps.autoplay,
@@ -140,6 +144,8 @@ export class MatchViews {
         ...(Object.keys(ps.skins).length ? { skins: ps.skins } : {}),
         // the LP this round's own battle will cost at settlement so far (COMBAT / 联防 only, omitted when 0)
         ...this._pendingLpView(ps),
+        // the avatar's 完美连胜 / 领袖伤害 badges (omitted below their first level)
+        ...this._avatarView(ps),
       })),
       fields: this.fields.map((f) => {
         const v = { fieldId: f.fieldId, kind: f.kind, players: f.players.slice(), live: !!f.live };
@@ -148,28 +154,24 @@ export class MatchViews {
         return v;
       }),
     };
-    // Full public snapshots replace the previous state. Omit inactive protection fields from the normal hot path;
-    // their absence in the recovery snapshot also clears the client's frozen state.
-    if (this.emergencyFrozen) {
-      v.emergencyFrozen = true;
-      v.emergencyFrozenAt = this.emergencyFrozenAt;
-      v.emergencyReason = this.emergencyReason;
-    }
     if (this.offers.length) v.offers = this.offerViews();
     if (this.teamLp != null) v.teamLp = Math.max(0, Math.round(this.teamLp));
     // 最终攻势 / 隐秘核心: when the overtime drain starts (ms epoch; `deadline` is the level's 120 s countdown)
     if ((this.phase === PHASE.FINAL_ASSAULT || this.phase === PHASE.HIDDEN_CORE) && this.overtimeAt) v.overtimeAt = this.overtimeAt;
-    if (this.bossPool) v.bossHp = { hp: Math.max(0, Math.round(this.bossPool.hp)), max: Math.round(this.bossPool.maxHp) };
+    if (this.bossPool) {
+      v.bossHp = { hp: Math.max(0, Math.round(this.bossPool.hp)), max: Math.round(this.bossPool.maxHp) };
+      // the leader ranking's top 3 while the pool runs, every version (§37.149; 规程 only from §37.124)
+      if (this.bossPool.ops) v.leaderTop = this._leaderTopView();
+    }
+    if (this.phase === PHASE.CUSTOM_CHECK && this.gd.diyBringLimits) {
+      const picks = {};
+      for (const ps of this.order) picks[ps.playerId] = ps.diyBring != null ? [...ps.diyBring] : null;
+      v.diyCheck = { limits: this.gd.diyBringLimits, picks, untimed: !!this.soloUntimed };
+    }
     if (this.phase === PHASE.BAND_DRAFT && this.draft) {
       const d = this.draft;
       // turnSeconds: the length of a turn (the countdown gauge's total; 0 when untimed) — deadline = turnDeadline
       v.draft = {
-        id: d.id,
-        groups: d.groups.map((g) => ({
-          id: g.id, playerIds: g.playerIds.slice(), order: g.order.slice(),
-          turn: g.done ? null : g.order[g.idx] ?? null, picks: { ...g.picks }, skipsLeft: { ...g.skipsLeft },
-          turnDeadline: g.turnDeadline || 0, turnSeconds: g.turnSeconds || 0, untimed: !!g.untimed, done: !!g.done,
-        })),
         order: d.order.slice(), turn: this.draftTurn(), picks: { ...d.picks }, skipsLeft: { ...d.skipsLeft }, turnDeadline: d.turnDeadline || 0,
         turnSeconds: d.untimed ? 0 : this.bandTurnMs() / 1000, untimed: !!d.untimed,
       };
@@ -177,25 +179,12 @@ export class MatchViews {
     if (this.phase === PHASE.SP_DRAFT && this.sp) {
       const s = this.sp;
       v.sp = {
-        id: s.id,
-        groups: s.groups.map((g) => ({
-          id: g.id, playerIds: g.playerIds.slice(), order: g.order.slice(),
-          family: g.family, name: g.name, desc: g.desc, eventId: g.eventId,
-          cards: g.cards.map((c) => ({ ...cardView(c), soldOut: c.kind === 'item' && !this.itemPoolFor(g.playerIds[0]).canGain(c.id) })),
-          turn: g.done ? null : g.order[g.idx] ?? null,
-          picks: { ...g.picks }, taken: { ...g.taken }, turnDeadline: g.turnDeadline || 0,
-          turnSeconds: g.turnSeconds || 0, untimed: !!g.untimed, done: !!g.done,
-        })),
         family: s.family, name: s.name, desc: s.desc, eventId: s.eventId,
         cards: s.cards.map(c => ({ ...cardView(c), soldOut: c.kind === 'item' && !this.itemPool.canGain(c.id) })), order: s.order.slice(),
         turn: this.spTurn(), picks: { ...s.picks }, taken: { ...s.taken }, untimed: !!s.untimed,
-        turnDeadline: s.turnDeadline || 0, turnSeconds: s.turnSeconds || 0,
       };
     }
-    if (this.phase === PHASE.UNITE && this.unitePlan) v.unite = {
-      helpers: this.unitePlan.helpers.map((p) => p.playerId), leakers: this.unitePlan.leakers.map((p) => p.playerId),
-      round: this.unitePlan.round, roundsMax: this.unitePlan.roundsMax, skipVote: this.uniteSkipVoteView(),
-    };
+    if (this.phase === PHASE.UNITE && this.unitePlan) v.unite = { helpers: this.unitePlan.helpers.map((p) => p.playerId), leakers: this.unitePlan.leakers.map((p) => p.playerId) };
     // SETTLE after a 联防: its outcome as data (settle.js uniteResultView; GitHub #235, PR #112) — { through, helpers,
     // leakers, losses: { playerId: the LP settlement charged this round } } — the client's result box reads the viewer's
     // own charge from it; absent when no 联防 resolved (the client then shows the round's own battle result)
@@ -219,6 +208,28 @@ export class MatchViews {
       }));
     }
     return v;
+  }
+
+  /**
+   * 「同盟盟约速查」浮窗：玩家棋盘上的棋子，精简——只含缩略图要画的棋子 id（座位场上记录的 char id，
+   * 使 补位 / 自选 槽位显示它实际出战的干员）与精英位。召唤物不是干员，排除；手牌、暂存、装备、召唤物与
+   * 坐标同样排除。这份名单发给两处：自己的座位在 m.private 的 boardOps 里，其余座位经 peek 通道
+   * （MatchPeek._peekOps → m.peek）发给除本人外的每个座位（观战席除外）。完整的棋盘仍只在 m.private
+   * 与侦察 / 战场视图里。
+   */
+  _boardOps(ps) {
+    const ops = [];
+    if (!ps || ps.alive === false) return ops;
+    const gd = ps.gd || this.gd;
+    for (const { piece } of boardOrder(ps.board)) {
+      if (piece.kind !== 'chess') continue;
+      const rec = ps.fieldRecord(gd.chess(piece.id));
+      ops.push({
+        id: (rec && rec.charId) || piece.id,
+        ...(rec && rec.isGolden ? { golden: 1 } : {}),
+      });
+    }
+    return ops;
   }
 
   /**
@@ -292,6 +303,27 @@ export class MatchViews {
     return loss > 0 ? { pendingLp: loss } : {};
   }
 
+  /**
+   * The avatar's status badges (§37.148), every version: `winStreak` (the rounds in a row settled without an LP loss) and
+   * `winStreakLevel` once that streak reaches the first of gd.winStreakThresholds (规程 [3, 5] → levels 1–2);
+   * `bossDamageLevel` while a leader pool runs (最终攻势 / 隐秘核心) and the player's share of it reaches the first of
+   * gd.bossDamageThresholds (20 / 50 / 80 % → 1–3, the BOSS_HIT tickers' steps). Alive players only; omitted below.
+   * @returns {{ winStreak?: number, winStreakLevel?: number, bossDamageLevel?: number }}
+   */
+  _avatarView(ps) {
+    if (!ps || !ps.alive) return {};
+    const out = {};
+    const streak = Math.max(0, Math.trunc(Number(ps.stats.perfectStreak) || 0));
+    const streakLevel = levelOf(streak, this.gd.winStreakThresholds);
+    if (streakLevel) { out.winStreak = streak; out.winStreakLevel = streakLevel; }
+    const pool = this.bossPool;
+    if (pool && pool.maxHp > 0 && pool.byPlayer) {
+      const damageLevel = levelOf((Number(pool.byPlayer.get(ps.playerId)) || 0) / pool.maxHp, this.gd.bossDamageThresholds);
+      if (damageLevel) out.bossDamageLevel = damageLevel;
+    }
+    return out;
+  }
+
   /** nextEnemies preview for m.private. */
   nextEnemiesFor(ps) {
     if (!ps.alive) return [];
@@ -315,19 +347,38 @@ export class MatchViews {
    * battleStart, so the prep view always uses the reserve medic, regardless of the current elite count. The stage's
    * normal-board slot is transformed to the correct half of a boss field by _onBossHalf / the client prep camera. */
   prepMapChars(ps) {
-    if (!ps?.alive || this.phase !== PHASE.PREP || !this.teamMedicGranted()) return [];
-    const id = 'char_605_cmedic';
-    const slot = this.stage?.mapChars?.find((m) => m?.key === id && Array.isArray(m.pos) && m.pos[0] >= 9 && m.pos[0] <= 12
-      && m.pos[1] >= 0 && m.pos[1] <= 10 && !/multi_only/.test(String(m.alias)));
-    const rec = this.gd.token(id);
-    if (!slot || !rec) return [];
-    const dir = slot.dir || 'RIGHT';
-    return [{
-      id: -ps.seat - 1, uid: -ps.seat - 1, kind: 'token', side: 'ally', ownerId: ps.playerId, defId: id,
-      area: 'board', name: rec.name || id, tier: 1, golden: false,
-      spine: rec.assets?.spine || id, avatar: rec.assets?.avatar || id,
-      x: slot.pos[1], y: slot.pos[0], dir, facing: dir === 'LEFT' ? -1 : 1, maxHp: rec.stats?.maxHp || 1,
-    }];
+    if (!ps?.alive || this.phase !== PHASE.PREP) return [];
+    const out = [];
+    if (this.teamMedicGranted()) {
+      const id = 'char_605_cmedic';
+      const slot = this.stage?.mapChars?.find((m) => m?.key === id && Array.isArray(m.pos) && m.pos[0] >= 9 && m.pos[0] <= 12
+        && m.pos[1] >= 0 && m.pos[1] <= 10 && !/multi_only/.test(String(m.alias)));
+      const rec = this.gd.token(id);
+      if (slot && rec) {
+        const dir = slot.dir || 'RIGHT';
+        out.push({
+          id: -ps.seat - 1, uid: -ps.seat - 1, kind: 'token', side: 'ally', ownerId: ps.playerId, defId: id,
+          area: 'board', name: rec.name || id, tier: 1, golden: false,
+          spine: rec.assets?.spine || id, avatar: rec.assets?.avatar || id,
+          x: slot.pos[1], y: slot.pos[0], dir, facing: dir === 'LEFT' ? -1 : 1, maxHp: rec.stats?.maxHp || 1,
+        });
+      }
+    }
+    // “模拟宝藏” stands on its board tile until an enemy touches it. Same read-only prep unit as the medic.
+    for (const mark of ps.commandMarks || []) {
+      if (!mark || mark.enemyId !== 'enemy_9038_achest' || !Number.isInteger(mark.id)) continue;
+      if (!(mark.persistent || mark.round === this.round)) continue;
+      if (!Number.isInteger(mark.row) || !Number.isInteger(mark.col)) continue;
+      const rec = this.gd.enemy(mark.enemyId);
+      const uid = -(mark.id + 16);
+      out.push({
+        id: uid, uid, kind: 'enemy', side: 'ally', ownerId: ps.playerId, defId: mark.enemyId,
+        area: 'board', name: rec?.name || mark.enemyId, tier: 1, golden: false,
+        spine: rec?.spine || mark.enemyId, avatar: rec?.iconId || rec?.spine || mark.enemyId,
+        x: mark.col, y: mark.row, dir: 'RIGHT', facing: 1, maxHp: rec?.stats?.maxHp > 0 ? rec.stats.maxHp : 100,
+      });
+    }
+    return out;
   }
 
   /** UnitInfo of a player's board pieces on their (board) tiles — a prep scout's board, the boss partner's (bossMateView).
@@ -356,11 +407,16 @@ export class MatchViews {
         moduleId: lo && typeof lo.moduleId === 'string' ? lo.moduleId : undefined,
         // the equipped items (like the sim's UnitInfo): a 变形同构体 wearer shows as a member of the bond it grants
         items: piece.kind === 'chess' && Array.isArray(piece.items) && piece.items.length ? piece.items.map((it) => it.id) : undefined,
+        itemProgress: equippedItemProgress(ps, piece),
+        garrisonTags: garrisonShowTags(ps, piece),
+        showTag: piece.kind === 'item' ? itemShowTags(ps, piece) : undefined,
+        progress: piece.kind === 'item' ? itemProgress(ps, piece) : undefined,
         standInFor: rec && rec.standInFor ? rec.standInFor : undefined,
         diy,
         // 皮肤 (docs/SKINS.md): built per player (the owner of the scouted board), so a teammate's piece shows THEIR
-        // appearance; a 自选 slot fights as its pick's operator, which is the key it wears too
-        skin: ps.skinFor(rec, diy ? diy.charId : null) || undefined,
+        // appearance; a 自选 slot fights as its pick's operator, which is the key it wears too. A summon wears its
+        // owner's outfit (tokenSkin) — one token id can look different for two owners (official tokenSkinMap).
+        skin: (piece.kind === 'token' ? ps.tokenSkin(piece) : ps.skinFor(rec, diy ? diy.charId : null)) || undefined,
         ...cultivationInfo(lo),
       });
     }
@@ -424,10 +480,14 @@ export class MatchViews {
         skillIndex: lo && Number.isInteger(lo.skillIndex) ? lo.skillIndex : undefined,
         moduleId: lo && typeof lo.moduleId === 'string' ? lo.moduleId : undefined,
         items: piece.kind === 'chess' && Array.isArray(piece.items) && piece.items.length ? piece.items.map((it) => it.id) : undefined,
+        itemProgress: equippedItemProgress(ps, piece),
+        garrisonTags: garrisonShowTags(ps, piece),
+        showTag: piece.kind === 'item' ? itemShowTags(ps, piece) : undefined,
+        progress: piece.kind === 'item' ? itemProgress(ps, piece) : undefined,
         standInFor: standIn && standIn.standInFor ? standIn.standInFor : undefined,
         diy,
-        // 皮肤 (docs/SKINS.md): the scouted player's own appearance (see the prep view above)
-        skin: ps.skinFor(rec, diy ? diy.charId : null) || undefined,
+        // 皮肤 (docs/SKINS.md): the scouted player's own appearance (see the prep view above); a summon follows its owner
+        skin: (piece.kind === 'token' ? ps.tokenSkin(piece) : ps.skinFor(rec, diy ? diy.charId : null)) || undefined,
         ...cultivationInfo(lo),
       });
     };

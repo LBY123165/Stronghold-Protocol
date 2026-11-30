@@ -10,7 +10,7 @@ import { audio } from '../audio.js';
 const SUCCESS_SFX = {
   'g.buy': 'buy', 'g.sell': 'sell', 'g.refresh': 'refresh', 'g.freeze': 'freeze', 'g.levelUp': 'levelup',
   'g.move': 'drop', 'g.equip': 'equip', 'g.art': 'artPlace', 'g.reward': 'pick', 'g.choice': 'pick',
-  'g.band': 'confirm', 'g.bandSkip': 'back', 'g.infoReady': 'ready', 'g.emote': 'emote', 'g.destroy': 'back', 'g.unequip': 'back',
+  'g.band': 'confirm', 'g.diyBring': 'confirm', 'g.bandSkip': 'back', 'g.infoReady': 'ready', 'g.emote': 'emote', 'g.destroy': 'back', 'g.unequip': 'back',
 };
 
 let inflight = 0;
@@ -63,32 +63,17 @@ export async function act(t, fields = {}, opts = {}) {
   }
 }
 
-/** Legacy/dev frames may lack identity; omit absent guards rather than sending protocol-invalid nulls. */
-export function draftRequestScope({ draftId, groupId } = {}) {
-  return { ...(draftId != null ? { draftId } : {}), ...(groupId != null ? { groupId } : {}) };
-}
-
-/**
- * Personal PREP choices use choiceId; public group drafts use draftId / groupId.
- * @param {string|{ choiceId?: string|null, draftId?: string|null, groupId?: number|null }} [opts]
- */
-export function choiceRequestScope(opts = {}) {
-  if (typeof opts === 'string') return { choiceId: opts };
-  return { ...draftRequestScope(opts), ...(opts.choiceId != null ? { choiceId: opts.choiceId } : {}) };
-}
-
 export const actions = {
+  bondGroup: (idx, setupRevision) => act('g.bondGroup', { idx, setupRevision }),
   infoReady: (setupRevision = 0) => act('g.infoReady', { setupRevision }),
   rerollSetup: (setupRevision) => act('room.rerollSetup', { setupRevision }, { sfx: 'confirm' }),
   rerollVote: (voteId, agree) => act('g.rerollVote', { voteId, agree }, { sfx: agree ? 'confirm' : 'back' }),
   cancelReroll: (voteId) => act('room.cancelReroll', { voteId }, { sfx: 'back' }),
-  // 断线接管投票 (GitHub #338 follow-up): fill a disconnected seat with an AI, or let a teammate step into it
-  takeoverVote: (targetPlayerId, mode, candidatePlayerId = null) =>
-    act('g.takeoverVote', { targetPlayerId, mode, candidatePlayerId }, { sfx: 'confirm' }),
-  // 断线接管: show a handed-over seat (null = my own seat)
-  controlSeat: (playerId = null) => act('g.control', playerId ? { playerId } : {}),
-  band: (bandId, opts = {}) => act('g.band', { bandId, ...draftRequestScope(opts) }),
-  bandSkip: (opts = {}) => act('g.bandSkip', draftRequestScope(opts)),
+  band: (bandId) => act('g.band', { bandId }),
+  diyBring: (slots) => act('g.diyBring', { slots }),
+  bandSkip: () => act('g.bandSkip'),
+  command: (effectId, target) => act('g.command', { effectId, target }, { sfx: 'confirm' }),
+  commandChoice: (choiceId, idx) => act('g.commandChoice', { choiceId, idx }, { sfx: 'pick' }),
   buy: (slot) => act('g.buy', { slot }),
   // a tap while the previous g.refresh is still on the wire is dropped (GitHub #501) — see onRefreshBusy above
   refresh: () => {
@@ -110,13 +95,14 @@ export const actions = {
   unequip: (itemUid) => act('g.unequip', { itemUid }),
   reward: (idx) => act('g.reward', { idx }),
   offer: (offer, idx, refresh = false, cardId) => act(refresh ? 'g.offerRefresh' : 'g.offer', { offerId: offer.id, pluginId: offer.pluginId, seq: offer.seq, idx, cardId }),
-  choice: (idx, opts = {}) => act('g.choice', { idx, ...(typeof opts === 'string' ? { choiceId: opts } : choiceRequestScope(opts)) }),
+  choice: (idx, choiceId) => act('g.choice', choiceId === undefined ? { idx } : { idx, choiceId }),
   ready: (ready) => act('g.ready', { ready }, { sfx: ready ? 'ready' : 'back' }),
   emote: (id) => act('g.emote', { id }, { quiet: true }),
   // `playerId`: the player tapped in the team panel (a shared field shows two) — what an eliminated viewer follows
   watch: (fieldId, playerId = null) => act('g.watch', typeof playerId === 'string' && playerId ? { fieldId, playerId } : { fieldId }, { sfx: 'tab' }),
+  // 「同盟盟约速查」浮窗：展开 / 收起 —— 服务端将下发队友的干员名单（m.peek）
+  peek: (open) => act('g.peek', { open: !!open }, { sfx: false, quiet: true }),
   autoplay: (on) => act('g.autoplay', { on }),
-  uniteSkipVote: ({ voteId } = {}) => act('g.uniteSkipVote', voteId == null ? {} : { voteId }, { sfx: 'confirm' }),
   // solo battles only (ui/matchStatus.js pauseAvailable): m.public.paused follows
   pause: (on) => act('g.pause', { on: !!on }, { sfx: on ? 'click' : 'confirm' }),
   // room-level intent (NOT g.*): the host frees a spectator seat while the match runs — the server takes room.removeSpectator at

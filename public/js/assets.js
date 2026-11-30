@@ -51,7 +51,6 @@
 // caller falls back (docs/ASSETS.md "Other fallbacks").
 
 import { cosmetics, createCosmeticLayers, EMPTY_MANIFEST } from './cosmetics.js';
-import { runtimeURL, runtimeCacheMode } from './runtime.js';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v) => (typeof v === 'string' && v ? v : null);
@@ -64,21 +63,6 @@ export function baseCharId(id) {
   const s = str(id);
   if (!s) return null;
   return s.replace(/_(1|2)$/, '');
-}
-
-/**
- * 干员皮肤 (docs/SKINS.md): the installed skin record of an operator — `data/assets.json` →
- * `chars[charId].skins[skinId]` = `{ name, group, avatar, spine? }` — or null when this build has no such skin (an
- * unknown id is harmless: the caller falls back to the default model).
- * @param {any} m the assets manifest
- * @param {string} charId the OPERATOR id (`char_498_inside`), not the chess id
- * @param {string|null|undefined} skinId
- */
-export function skinRecord(m, charId, skinId) {
-  const id = str(skinId);
-  if (!id) return null;
-  const rec = get(get(m, 'chars'), str(charId) || '');
-  return get(get(rec, 'skins'), id) || null;
 }
 
 /**
@@ -154,11 +138,14 @@ export function enemyIconUrl(m, enemyId) {
   return str(rec && rec.icon);
 }
 
-/** Token avatar, falling back to its owner's avatar (docs/ASSETS.md token fallbacks). */
-export function tokenAvatarUrl(m, tokenId) {
+/** Token avatar: `tokens[id].skins[opts.skin]`, else the token's avatar, else its owner's (docs/ASSETS.md token
+ * fallbacks, docs/SKINS.md). */
+export function tokenAvatarUrl(m, tokenId, opts) {
   const rec = get(get(m, 'tokens'), str(tokenId) || '');
   if (!rec) return null;
-  return str(rec.avatar) || (rec.owner ? avatarUrl(m, rec.owner) : null) || str(get(get(get(m, 'prof'), 'battlecard'), 'token'));
+  const wanted = opts && str(opts.skin) ? String(opts.skin) : null;
+  const skin = wanted ? get(get(rec, 'skins'), wanted) : null;
+  return str(skin && skin.avatar) || str(rec.avatar) || (rec.owner ? avatarUrl(m, rec.owner) : null) || str(get(get(get(m, 'prof'), 'battlecard'), 'token'));
 }
 
 export const bondIconUrl = (m, bondId) => str(get(get(m, 'bonds'), str(bondId) || ''));
@@ -222,9 +209,6 @@ export function subProfIconUrl(m, sub) {
  * Spine manifest entry for a unit asset id (operator charId, token id, enemy id). `opts.back` asks for the Back
  * model (operators only; falls back to Front). Enemy aliases are resolved transparently. Returns the Spine
  * object of docs/ASSETS.md or null.
- * `opts.skin` (干员皮肤, docs/SKINS.md) asks for an installed skin's own model: it replaces the operator's default one
- * and the default becomes the returned entry's `fallback`, so a skin whose files fail to load (or a skin that only has
- * an avatar) still draws the operator rather than nothing.
  * `opts.local` (the data/local-assets.json manifest): an enemy or token whose official model only the local client has
  * (`spineLocal`, e.g. 灼热源石虫 — user feedback after 0.1.0, D3 — and most 自选 summons) gets that model when the
  * manifest lists every one of its files; the returned entry's `fallback` is the web model (an enemy's alias; a token's
@@ -256,6 +240,16 @@ export function spineEntry(m, id, opts) {
   }
   const tk = get(get(m, 'tokens'), s);
   if (tk) {
+    // A summon's own appearance (docs/SKINS.md): `tokens[id].skins[<owner skin id>]`, the official tokenSkinMap, written
+    // by a cosmetic plugin. A skin the manifest does not hold (or none asked for) draws the token's own model.
+    const wanted = opts && str(opts.skin) ? String(opts.skin) : null;
+    if (wanted) {
+      const skin = get(get(tk, 'skins'), wanted);
+      if (isObj(skin) && isObj(skin.spine)) {
+        const sp = (opts && opts.back && isObj(skin.spine.back)) ? skin.spine.back : skin.spine.front;
+        if (validSpine(sp)) return sp;
+      }
+    }
     const web = validSpine(tk.spine) ? tk.spine : null;
     return (opts && opts.local && localSpineEntry(tk.spineLocal, opts.local, web)) || web;
   }
@@ -274,12 +268,6 @@ export function spineEntry(m, id, opts) {
 }
 
 const localSpines = new WeakMap(); // spineLocal record → { local, web, entry } (one entry object per manifest pair)
-
-/** The operator's own model for a direction: `opts.back` prefers Back, falling back to Front. Null when unusable. */
-export function defaultSpine(ch, opts) {
-  const sp = (opts && opts.back && isObj(ch.spine.back)) ? ch.spine.back : ch.spine.front;
-  return validSpine(sp) ? sp : null;
-}
 
 /**
  * A manifest `spineLocal` (`{ group, skel, atlas, textures[], pma, anims, … }`, file names in the data/local-assets.json
@@ -309,19 +297,26 @@ export function localSpineEntry(sl, local, web) {
  */
 export function hasBackSpine(m, id, skinId) {
   const ch = get(get(m, 'chars'), str(id) || '') || get(get(m, 'chars'), baseCharId(id) || '');
-  if (!ch) return false;
-  const skin = str(skinId) ? get(get(ch, 'skins'), String(skinId)) : null;
-  const src = skinHasModel(skin) ? skin.spine : ch.spine;
+  if (ch) {
+    const skin = str(skinId) ? get(get(ch, 'skins'), String(skinId)) : null;
+    const src = skinHasModel(skin) ? skin.spine : ch.spine;
+    return !!(isObj(src) && validSpine(src.back));
+  }
+  // 召唤物皮肤 (docs/SKINS.md): a token's skin may ship its own Back; otherwise the token's own model decides
+  const tk = get(get(m, 'tokens'), str(id) || '');
+  if (!tk) return false;
+  const skin = str(skinId) ? get(get(tk, 'skins'), String(skinId)) : null;
+  const src = skin && isObj(skin.spine) ? skin.spine : tk.spine;
   return !!(isObj(src) && validSpine(src.back));
 }
 
 export function validSpine(sp) {
-  return isObj(sp) && typeof sp.skel === 'string' && /^\/[^\s]*\.skel$/.test(sp.skel) && typeof sp.atlas === 'string' && isObj(sp.anims);
+  return isObj(sp) && typeof sp.skel === 'string' && /^\/[^\s]*\.(?:skel|json)$/.test(sp.skel) && typeof sp.atlas === 'string' && isObj(sp.anims);
 }
 
 /** Best 2D picture for a unit asset id (operator avatar, token avatar, enemy icon, item icon); `opts` reaches avatarUrl. */
 export function unitPictureUrl(m, id, opts) {
-  return avatarUrl(m, id, opts) || tokenAvatarUrl(m, id) || enemyIconUrl(m, id) || itemIconUrl(m, id) || null;
+  return avatarUrl(m, id, opts) || tokenAvatarUrl(m, id, opts) || enemyIconUrl(m, id) || itemIconUrl(m, id) || null;
 }
 
 // ---- audio ---------------------------------------------------------------------------------------------------
@@ -882,8 +877,7 @@ export function createAssets(options) {
 
   /** One fetch of the manifest → the JSON object, or throws (err.status / err.badJson as data.js). */
   async function fetchOnce() {
-    const versioned = runtimeURL(url);
-    const res = await doFetch(versioned, { cache: runtimeCacheMode(versioned) });
+    const res = await doFetch(url, { cache: 'no-cache' });
     if (!res || !res.ok) throw Object.assign(new Error(`HTTP ${res ? res.status : '???'}`), { status: res ? res.status : null });
     let json;
     try { json = await res.json(); } catch (err) { throw Object.assign(err instanceof Error ? err : new Error(String(err)), { badJson: true }); }
@@ -989,8 +983,7 @@ export function createAssets(options) {
     if (!localPromise) {
       localPromise = (async () => {
         try {
-          const versioned = runtimeURL(localUrl);
-          const res = await doFetch(versioned, { cache: runtimeCacheMode(versioned) });
+          const res = await doFetch(localUrl, { cache: 'no-cache' });
           if (!res || !res.ok) return localManifest;
           const json = await res.json();
           if (!localManifest && isObj(json) && isObj(json.groups)) { localManifest = json; notify('local'); }
@@ -1034,7 +1027,7 @@ export function createAssets(options) {
     portrait: (id, o) => portraitUrl(m(), id, o),
     illust: (id, o) => illustUrl(m(), id, o),
     enemyIcon: (id) => enemyIconUrl(m(), id),
-    tokenAvatar: (id) => tokenAvatarUrl(m(), id),
+    tokenAvatar: (id, o) => tokenAvatarUrl(m(), id, o),
     bondIcon: (id) => bondIconUrl(m(), id),
     bandIcon: (id) => bandIconUrl(m(), id),
     itemIcon: (item) => itemIconUrl(m(), item),

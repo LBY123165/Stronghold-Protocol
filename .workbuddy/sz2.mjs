@@ -1,0 +1,12 @@
+import { Lobby } from '../server/lobby.js';
+import { SessionRegistry } from '../server/net.js';
+const registry = new SessionRegistry();
+const lobby = new Lobby({ registry, log: { info(){}, warn(){}, error(){}, debug(){} } });
+const s = registry.create('x'); s.connected = true;
+lobby.create(s, { mode: 'coop', difficulty: 'NORMAL', capacity: 20 });
+const room = lobby.roomOf(s);
+const state = room.toState(0);
+console.log('room.state JSON 字节:', Buffer.byteLength(JSON.stringify(state)));
+console.log('顶层键:', Object.keys(state).join(','));
+console.log('seat[0] 键:', Object.keys(state.seats[0]).join(','));
+lobby.shutdown();

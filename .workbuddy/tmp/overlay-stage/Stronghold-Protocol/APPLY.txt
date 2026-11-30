@@ -1,0 +1,46 @@
+Stronghold-Protocol 改动覆盖包 v0.4.0
+生成于 2026-11-30，基线提交 2fdc967b 2026-11-30 15:40:01 +0800
+
+## 安装
+
+把这个 zip 解压到现有游戏目录的上一层（解压后会落进 Stronghold-Protocol/），覆盖同名文件即可。
+目录结构就是仓库里的相对路径，不需要再找位置。
+
+覆盖前请先关掉正在运行的服务端。
+
+## 这个包里有什么
+
+- 65 个被修改的文件、27 个新增文件，合计 2.19 MB
+- MANIFEST.txt 记了每个文件的字节数与 sha256，可用来核对解压结果
+
+## 玩家安装目录可以跳过的部分
+
+这些都是开发用的，部署给玩家时不用覆盖：
+  - CODE_REVIEW.md
+  - UI_REWRITE_PROGRESS.md
+  - test/admin.test.js
+  - test/fixtures/versions-default-guard.json
+  - test/match/ai-picks-last.test.js
+  - test/match/connection.test.js
+  - test/match/group-drafts.test.js
+  - test/ui/bandDraft.test.js
+  - test/ui/lobby-hub.test.js
+  - test/ui/picture-skins.test.js
+  - test/ui/seat-art.test.js
+  - test/wire-codec.test.js
+
+## 本版包含的功能改动
+
+1. 全站 UI 重皮（34 个样式表 + 3 个前端模块）：罗德岛战术机能风，尺寸/选择器/断点全部保持原样。
+2. 怪物阵营（入侵模式）接线补完，按 weishu-invasion 参考实现修掉 5 处：
+   - 回合成长曲线改为读 data/invasion/round-scaling.json（原来恒为空，怪物不随回合变强）
+   - 怪物羁绊数值表改为读 data/invasion/monster-bond-effects.json（原来 baseCount/spawnInterval/special 全空）
+   - 出怪间隔恢复为 0.25（原来硬编码 1.5）
+   - 干员侧红门坐标恢复为 [12,10] / [9,10]（原来是 [0,7] / [5,7]）
+   - 敌人 key 推导恢复 `chess_mon_*` / `_b` 变体规则（原来直接回退到卡 id）
+   - 棋子出战属性改用预览战斗的未取整实战值（含星级与备战加成），取不到时退回棋种基础属性
+
+## 回滚
+
+覆盖前把这些文件备份，或直接重新解压上一版发布包覆盖同一批路径。
+MANIFEST.txt 里的 sha256 就是「覆盖后应该是什么」，用来判断哪些文件被动过。

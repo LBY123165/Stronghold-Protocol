@@ -33,7 +33,7 @@ export class MatchReports {
     if (Number.isInteger(msg.resolved)) p.resolved = Math.max(0, Math.min(1e5, msg.resolved));
     f.lastProgressAt = this.sched.now();
     if (f.kind === 'boss' || f.kind === 'hidden') {
-      this._creditBoss(f, msg.bossDmg, msg.by);
+      this._creditBoss(f, msg.bossDmg, msg.by, msg.ops);
       this._creditLp(f, msg.leaks, true);
       this._noteLeaksBy(f, msg.leaksBy);
       this._checkFinalEnd();
@@ -50,20 +50,6 @@ export class MatchReports {
   }
 
   /** b.result from a field's authority: validated against the spec; an implausible one is replaced by the server's run. */
-  _onYield(ps, msg) {
-    if (!this.clientCombat) return fail(ERR.WRONG_PHASE, 'server-run combat');
-    const f = this._fieldByBattle(msg.battleId);
-    if (!f || f.done || f.heldResult || f.mode !== 'client' || f.authority !== ps.playerId) return OK;
-    if (f.kind === 'boss' || f.kind === 'hidden') {
-      if (this._finalEnding) {
-        f.result = syntheticResult(f.players, { bossBy: f.bossBy, time: this._fieldElapsed(f) });
-        this._fieldDone(f);
-        this._checkFinalEnd();
-      } else this._bossHandover(f, 'oversized-result', { demote: true });
-    } else this._runOnServer(f, 'oversized-result');
-    return OK;
-  }
-
   _onResult(ps, msg) {
     if (!this.clientCombat) return fail(ERR.WRONG_PHASE, 'server-run combat');
     const f = this._fieldByBattle(msg.battleId);

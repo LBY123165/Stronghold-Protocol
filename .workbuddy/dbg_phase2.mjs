@@ -1,0 +1,10 @@
+import { startServer } from '../server/index.js';
+const server = await startServer({ port: 0, host: '127.0.0.1', quiet: true, seedFn: () => 123 });
+const c = await server.lobby.registry.create('x');
+c.connected = true;
+const r = server.lobby.create(c, { mode: 'coop', difficulty: 'HARD', capacity: 20 });
+console.log('create', r);
+const room = server.lobby.roomOf(c);
+await new Promise(r2 => setTimeout(r2, 3000));
+console.log('phase:', room.match?.phase, 'round:', room.match?.round);
+process.exit(0);

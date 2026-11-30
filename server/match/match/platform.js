@@ -7,16 +7,11 @@
 import { C2S } from '../../../shared/protocol.js';
 import { PHASE, ERR } from '../../../shared/constants.js';
 import { syntheticResult } from '../fields.js';
-import { bossPoolHp } from '../finalAssault.js';
 import { FLOW_TICKER_PRIORITY, OK, fail } from './common.js';
 import { msg } from '../../../shared/i18n.js';
 import { ruleOption } from '../../../shared/plugins/rules.js';
 
 const GAME_TYPES = new Set(Object.keys(C2S).filter((t) => Object.hasOwn(C2S, t) && (t.startsWith('g.') || t.startsWith('b.'))));
-const EMERGENCY_SAFE_TYPES = new Set(['g.watch', 'g.leave']);
-/** Intents that belong to the client's own session, never to the handed-over seat on screen. */
-const SESSION_INTENTS = new Set(['g.emote', 'g.takeoverVote', 'g.watch', 'g.autoplay', 'g.pause', 'g.uniteSkipVote',
-  'g.leave', 'g.test', 'g.rerollVote', 'b.rehearsalResult']);
 
 export class MatchPlatform {
   start() {
@@ -45,6 +40,67 @@ export class MatchPlatform {
     return this._handleSeatIntent(ps, msg);
   }
 
+  /**
+   * What the lobby needs to admit or cancel a spectator AI handover, read in this process or across the
+   * version-host IPC. `funds` and `pieceUids` are observational: the lobby ignores them when it chooses voters.
+   * [ASSUMED] `emergencyFrozen` is reported as the match flag. Nothing sets that flag today, so it stays false
+   * unless a later rule does.
+   * @returns {{ ok: true, phase: string, round: number, ended: boolean, disposed: boolean, emergencyFrozen: boolean,
+   *   players: Array<{ playerId: string, isBot: boolean, left: boolean, alive: boolean, autoplay: boolean, funds: number, pieceUids: string[] }> }}
+   */
+  aiHandoverView() {
+    const players = [];
+    for (const p of this.order) {
+      const pieceUids = [];
+      const pushUid = (piece) => {
+        if (!piece || piece.uid == null || piece.uid === '') return;
+        pieceUids.push(String(piece.uid));
+      };
+      if (Array.isArray(p.hand)) for (const piece of p.hand) pushUid(piece);
+      if (p.board && typeof p.board.values === 'function') for (const piece of p.board.values()) pushUid(piece);
+      pieceUids.sort();
+      players.push({
+        playerId: p.playerId,
+        isBot: p.isBot === true,
+        left: p.left === true,
+        alive: p.alive === true,
+        autoplay: p.autoplay === true,
+        funds: typeof p.funds === 'number' && Number.isFinite(p.funds) ? p.funds : 0,
+        pieceUids,
+      });
+    }
+    return {
+      ok: true,
+      phase: this.phase,
+      round: this.round,
+      ended: !!this.ended,
+      disposed: !!this.disposed,
+      emergencyFrozen: !!this.emergencyFrozen,
+      players,
+    };
+  }
+
+  /**
+   * The match half of a spectator inheriting a bot seat (DESIGN §35.100). The lobby still rebinds the session,
+   * the seat and the reconnect token. Same answer shape as handle.
+   * @param {string} botId @param {string} name the inheriting spectator's name
+   * @returns {{ ok: true } | { error: string, detail?: string }}
+   */
+  acceptAiHandover(botId, name) {
+    const ps = this.players.get(botId);
+    if (typeof name !== 'string' || !ps?.isBot || ps.left || !ps.alive || this.phase !== PHASE.PREP || this.ended || this.disposed || this.emergencyFrozen) {
+      return fail(ERR.BAD_TARGET, 'AI handover unavailable');
+    }
+    ps._botPrepToken = (ps._botPrepToken || 0) + 1;
+    this.cancelSeatRehearsal(botId);
+    Object.assign(ps, { isBot: false, autoplay: false, connected: true, ready: false, name });
+    this.loneHuman = this.order.filter((p) => !p.isBot && !p.left).length === 1;
+    ps.aiTakeoverRound = this.round;
+    this.markPublic();
+    ps.dirty();
+    return OK;
+  }
+
   /** Shared human / external-AI semantic validation and dispatch. C2S schema: net.js / the adapter. */
   _handleSeatIntent(ps, msg) {
     // a spectator seat only watches (the platform routes nothing else of it)
@@ -63,25 +119,12 @@ export class MatchPlatform {
       // A report that crossed the match end (the last b.progress of a field, a delegated rehearsal's answer) is stale:
       // ignored, never an error (DESIGN §14 — an error frame without a rid would surface as a toast in the browser).
       if (msg && msg.t === 'b.rehearsalResult') return OK;
-      return this.clientCombat && msg && (msg.t === 'b.progress' || msg.t === 'b.result' || msg.t === 'b.yield') ? OK : fail(ERR.WRONG_PHASE);
+      return this.clientCombat && msg && (msg.t === 'b.progress' || msg.t === 'b.result') ? OK : fail(ERR.WRONG_PHASE);
     }
     if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string' || !GAME_TYPES.has(msg.t)) return fail(ERR.BAD_MSG);
-    if (this.emergencyFrozen && !EMERGENCY_SAFE_TYPES.has(msg.t)) return fail(ERR.SERVER_EMERGENCY);
     let res;
     try {
-      let seat = ps;
-      if (msg.t === 'g.control') {
-        res = this.controlSeat(ps, msg.playerId ?? null);
-      } else {
-        // 断线接管: gameplay intents act for the seat on screen; identity / vote / chat intents stay with the
-        // client's own session (its own seat remains a voter and a host).
-        if (ps.activeSeat && !SESSION_INTENTS.has(msg.t)) {
-          const target = this.players.get(ps.activeSeat);
-          if (target && !target.left && target.controlledBy === ps.playerId) seat = target;
-          else { ps.activeSeat = null; this._sendControl(ps, { clear: true }); }
-        }
-        res = this._handle(seat, msg);
-      }
+      res = this._handle(ps, msg);
     } catch (e) {
       this.reportError(`handle ${msg.t}`, e);
       res = fail(ERR.INTERNAL);
@@ -97,29 +140,6 @@ export class MatchPlatform {
   }
 
   /**
-   * 断线接管: switch this client between its own seat and a seat it controls. Omitting `playerId` returns to the
-   * client's own seat. A seat may only be shown while this client still controls it.
-   * @param {import('../PlayerState.js').PlayerState} session
-   * @param {string|null} playerId
-   */
-  controlSeat(session, playerId) {
-    if (!session || session.spectator) return fail(ERR.NOT_IN_ROOM);
-    if (playerId === session.activeSeat) return OK;
-    const previous = session.activeSeat ? this.players.get(session.activeSeat) : session;
-    if (playerId == null) {
-      session.activeSeat = null;
-    } else {
-      const target = this.players.get(playerId);
-      if (!target || target.left || target.controlledBy !== session.playerId) return fail(ERR.BAD_TARGET, 'seat not controlled');
-      session.activeSeat = playerId;
-    }
-    // the browser can only simulate the field on screen: hand the previous seat's live battle to the server
-    if (this.clientCombat && previous) this._authorityLost(previous, 'control-switch');
-    this._resync(session);
-    return OK;
-  }
-
-  /**
    * room.loadout during the match (DESIGN §16): only while INFO_CHECK runs (the briefing's 干员调配 entry); the lobby
    * already checked it against the data (PlayerState.setLoadout re-checks it). `ops` (0.2.2): the per-operator 潜能 /
    * 练度 that come with it (undefined = unchanged). A room whose prepLoadout rule is prep also accepts one merge
@@ -130,7 +150,6 @@ export class MatchPlatform {
    * @returns {{ ok: true } | { error: string, detail?: string }}
    */
   setLoadout(playerId, loadout, ops = undefined) {
-    if (this.emergencyFrozen) return fail(ERR.SERVER_EMERGENCY);
     const ps = this.players.get(playerId);
     if (!ps || ps.isBot || ps.left) return fail(ERR.NOT_IN_ROOM);
     const prep = this.phase === PHASE.PREP && ruleOption(this.rules, 'prepLoadout') === 'prep';
@@ -181,26 +200,15 @@ export class MatchPlatform {
     if (!ps || ps.isBot || this.disposed) return;
     this.guard(() => {
       ps.connected = false;
-      this.refreshDraftPriority(playerId);
-      this.refreshUniteSkipVote();
       // A disconnected human's silence is never consent to a new setup.
       this.cancelSetupVote();
       // a paused solo battle resumes (the server takes the field over; nobody is left to resume it)
       this._resume();
-      // 带宽应急保护: the gameplay consequences of a frozen match's disconnects apply once, on recovery
-      if (this.emergencyFrozen) this._emergencyLostAuthorities.add(playerId);
-      else if (this.clientCombat) {
-        this._authorityLost(ps, 'disconnect');
-        // this browser may also be authoritative for a handed-over seat's battle
-        for (const targetId of ps.controlSeats || []) {
-          const target = this.players.get(targetId);
-          if (target) this._authorityLost(target, 'disconnect');
-        }
-      }
+      if (this.clientCombat) this._authorityLost(ps, 'disconnect');
       // a rehearsal this host was running falls back to the server (DESIGN §14; a no-op without tasks)
       this._rehearsalHostChanged();
-      // 断线接管: the room decides how this seat is filled, unless the player comes back in time
-      this.scheduleTakeover(playerId);
+      // 速查订阅不跨连接存活（重连后由 g.peek 重新打开）
+      this._peekForget(playerId);
       this.markPublic();
     });
   }
@@ -211,12 +219,6 @@ export class MatchPlatform {
     this.guard(() => {
       const was = ps.connected;
       ps.connected = true;
-      this.refreshDraftPriority(playerId);
-      this.refreshUniteSkipVote();
-      // 断线接管: a player who comes back takes their own seat back from a teammate
-      this.releaseSeatControl(playerId);
-      // 断线接管: the player is back, so the room is not asked to decide this seat any more
-      this.cancelTakeover(playerId);
       this._resync(ps);
       if (!was) this.markPublic();
     });
@@ -230,37 +232,20 @@ export class MatchPlatform {
   _resync(ps) {
     const playerId = ps.playerId;
     this.sendTo(playerId, this.publicView());
-    // a full resync also clears a stale control list (the controller may have lost it while disconnected)
-    this._sendControl(ps, { clear: true });
-    const active = ps.activeSeat ? this.players.get(ps.activeSeat) : null;
-    if (active && !active.left && active.controlledBy === playerId) {
-      this._resyncSeat(active);
-      return;
-    }
-    if (ps.activeSeat) {
-      ps.activeSeat = null;
-      this._sendControl(ps, { clear: true });
-    }
-    this._resyncSeat(ps);
-  }
-
-  /** One seat's private / field / result frames (a controller's active seat or the session's own). */
-  _resyncSeat(seat) {
-    if (!seat) return;
     if (!this.ended) {
-      if (!seat.spectator) {
-        seat._lastPriv = null;
-        this._sendPrivate(seat, true);
+      if (!ps.spectator) {
+        ps._lastPriv = null;
+        this._sendPrivate(ps, true);
       }
-      if (this.clientCombat) this._resendBattle(seat);
-      else if (!this.fields.length && this._follows(seat)) this._followScout(seat, { keep: true });
+      if (this.clientCombat) this._resendBattle(ps);
+      else if (!this.fields.length && this._follows(ps)) this._followScout(ps, { keep: true });
       else {
-        let fid = this.watchers.get(seat.playerId);
-        if (!fid && seat.spectator && this.fields.length) { fid = (this._watchTargetField(seat, this.fields) || this.fields[0]).fieldId; this.watchers.set(seat.playerId, fid); }
-        if (fid) this._sendField(seat.playerId, fid);
+        let fid = this.watchers.get(playerId);
+        if (!fid && ps.spectator && this.fields.length) { fid = (this._watchTargetField(ps, this.fields) || this.fields[0]).fieldId; this.watchers.set(playerId, fid); }
+        if (fid) this._sendField(playerId, fid);
       }
     } else if (this.lastResultMsg) {
-      this.sendTo(seat.playerId, { ...this.lastResultMsg, playerId: seat.playerId });
+      this.sendTo(playerId, { ...this.lastResultMsg, playerId });
     }
   }
 
@@ -274,24 +259,11 @@ export class MatchPlatform {
       this._rerollStartAt.delete(playerId);
       ps.connected = false;
       ps.autoplay = false;
-      // 断线接管: a leaving controller gives its seats back to the AI; a leaving controlled seat leaves its controller
-      if (this.emergencyFrozen) {
-        for (const targetId of ps.controlSeats || []) this._emergencyLostAuthorities.add(targetId);
-      } else if (this.clientCombat) {
-        for (const targetId of ps.controlSeats || []) {
-          const target = this.players.get(targetId);
-          if (target) this._authorityLost(target, 'left');
-        }
-      }
-      this.releaseOwnedControls(playerId);
-      this.releaseSeatControl(playerId);
-      this.refreshUniteSkipVote();
       this.watchers.delete(playerId);
+      this._peekForget(playerId);
       if (this.ended) return;
       this._resume();
-      // 带宽应急保护: the gameplay consequences of a frozen match's departures apply once, on recovery
-      if (this.emergencyFrozen) this._emergencyLostAuthorities.add(playerId);
-      else if (this.clientCombat) this._authorityLost(ps, 'left');
+      if (this.clientCombat) this._authorityLost(ps, 'left');
       // a rehearsal the departed seat was running falls back to the server (DESIGN §14; a no-op without tasks)
       this._rehearsalHostChanged();
       this.markPublic();
@@ -299,7 +271,6 @@ export class MatchPlatform {
         this.finish({ victory: false, reason: 'abandoned' });
         return;
       }
-      if (this.emergencyFrozen) { this._emergencyLeaves.add(playerId); return; }
       this._quit(ps);
     });
   }
@@ -314,18 +285,7 @@ export class MatchPlatform {
     this.maybeEndInfo();
     if (!ps.alive) return;
     const phase = this.phase;
-    const d = this.draft;
-    if (phase === PHASE.BAND_DRAFT && d && !d.picks[ps.playerId]) {
-      // the departed seat passes its turn with the default band (never one a teammate holds — defaultBand)
-      const group = this.draftGroup(ps.playerId);
-      const turn = this.draftTurn(ps.playerId) === ps.playerId;
-      d.picks[ps.playerId] = this.defaultBand(ps.playerId);
-      if (group) group.picks[ps.playerId] = d.picks[ps.playerId];
-      ps.bandId = d.picks[ps.playerId];
-      if (turn) this.startDraftTurn(group);
-    }
     const passedRound = phase === PHASE.SETTLE ? this.round + 1 : Math.max(1, this.round);
-    const leavingBossLayers = phase === PHASE.FINAL_ASSAULT ? ps.activatedLayers() : 0;
     // its own normal battle has nobody left to fight for
     for (const f of this.fields) {
       if (f.live && f.kind === 'normal' && f.players.length === 1 && f.players[0] === ps.playerId) {
@@ -340,13 +300,6 @@ export class MatchPlatform {
     ps.lp = 0;
     ps.eliminate(passedRound);
     this.offersChanged();
-    // shared boss pool shrinks with the survivors (shared/playerCapacity.js): keep the remaining percentage
-    if (phase === PHASE.FINAL_ASSAULT) this.hiddenLayerSum = Math.max(0, this.hiddenLayerSum - leavingBossLayers);
-    if (this.bossPool && (phase === PHASE.FINAL_ASSAULT || phase === PHASE.HIDDEN_CORE) && this.alivePlayers().length) {
-      const bossId = phase === PHASE.HIDDEN_CORE ? this.hiddenBossId : this.bossId;
-      this.bossPool.rescale(bossPoolHp(this.gd, bossId, this.alivePlayers().length));
-      this._broadcastPool(true);
-    }
     this.tickerText(msg('{name}博士中途退出了模拟', { name: ps.name }), FLOW_TICKER_PRIORITY);
     if (this.bossWaves && (phase === PHASE.ROUND_START || phase === PHASE.SP_DRAFT || phase === PHASE.PREP)) {
       // before the boss fight: pair the players left again (the prep preview shows the new partner / template); a
@@ -363,7 +316,13 @@ export class MatchPlatform {
       this.finish({ victory: false, reason: 'eliminated' });
       return;
     }
-    if (phase === PHASE.SP_DRAFT && this.sp && this.spTurn(ps.playerId) === ps.playerId) this.startSpTurn(this.spGroup(ps.playerId));
+    if (phase === PHASE.SP_DRAFT && this.sp && this.spTurn() === ps.playerId) this.startSpTurn();
+    // a seat leaving during the strategy draft keeps its place in the order, like one gone before it: at its turn the AI
+    // drafts for it (botControlled → scheduleBandBot; botPickBand's departedWeight: Touch while nobody else holds it,
+    // never 歌利亚) and it keeps the 0 LP it left with (_applyBand; §37.65)
+    else if (phase === PHASE.BAND_DRAFT && this.draft && this.draftTurn() === ps.playerId) this.startDraftTurn();
+    // 选择自编: the last seat still choosing left — the others need not wait for the deadline
+    else if (phase === PHASE.CUSTOM_CHECK) this.maybeEndCustom();
     else if (phase === PHASE.PREP) this.maybeEndPrep();
   }
 
@@ -378,8 +337,7 @@ export class MatchPlatform {
     if (typeof this.offersDispose === 'function') { try { this.offersDispose(); } catch { /* ignore */ } }
     for (const h of this._timers) { try { this.sched.clearTimeout(h); } catch { /* ignore */ } }
     this._timers.clear();
-    this._takeoverGrace.clear();
     if (this._pubTimer) { try { this.sched.clearTimeout(this._pubTimer); } catch { /* ignore */ } this._pubTimer = null; }
-    this.sched.dispose();
+    if (this.ownsScheduler) this.sched.dispose();
   }
 }

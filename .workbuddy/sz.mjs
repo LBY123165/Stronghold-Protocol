@@ -1,0 +1,11 @@
+import { makeMatch } from '../test/match/harness.js';
+const h = makeMatch({ humans: 20, seed: 11, fake: true }).start().toPrep(1);
+const m = h.m;
+const view = m.publicView();
+console.log('m.public 原始 JSON 字节:', Buffer.byteLength(JSON.stringify(view)));
+console.log('顶层键:', Object.keys(view).join(','));
+const players = view.players || [];
+console.log('players 数:', players.length);
+if (players[0]) console.log('player[0] 键:', Object.keys(players[0]).join(','));
+console.log('poolGroups:', JSON.stringify(view.poolGroups)?.slice(0, 200));
+m.dispose();

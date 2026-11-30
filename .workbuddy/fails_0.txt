@@ -1,0 +1,30 @@
+(a) an all-AI co-op 绝境 match of 第一期下半 ends in its version host: no engine error, its version and cs
+(b) a two-seat co-op 险境 match of 第二期上半 ends
+(c) data bytes that do not hash to the version's cs: 'version-start', the version msgid; another version's match is refused
+(d) a test match's journal from the host log carries its version and replays in that version's process to the same result
+Brotli/gzip/identity use distinct validators; HEAD, 304 and byte ranges retain exact response semantics
+G4: a fresh default room.state and the welcome versions list stay pinned
+HTML pins every runtime subtree and relative ESM dependency, while keeping private/SW/assets excluded
+a test room of a version plays in its host: test commands through the proxy against that version's data
+add-only FX extraction retains shared metadata and old files while crawling only new units
+bond: fresh template passes complete check and runs an unsaved trial battle
+composition resolves registrations in content order and rejects actual computed conflicts
+data-only updates change HTML and only that file URL after restart; stale/invalid hashes cannot serve new bytes
+doctor CLI warns when manifest files are directories
+full real-sim bot match: one example stdio seat, legacy peer, offline journal replay
+import copies a supported panel, keeps a skeleton for send, and tabs a second copy
+offers reach real Match options, snapshots and g.offer in process host
+production match host and an isolated browser module tree agree
+setup notices installed official references absent from data/index, without reading scripts or links
+skeletons and dropped server, host styles or messages report partial/manual up front
+stdio abort cancels only that request; its late reply is ignored and the child keeps serving
+stdio example is long-lived, multiplexes IDs and terminates on close
+stdio failure, bounded wait and backoff: process.exit(1)
+stdio failure, bounded wait and backoff: process.stdin.on("data",
+stdio failure, bounded wait and backoff: process.stdin.on("data",
+stdio failure, bounded wait and backoff: process.stdin.resume()
+stdio timeout cancels a slow request while the child answers others, and kills a silent child
+test join and watch require acknowledgement before any seat or private state is sent
+the checks report coded issues — one per problem and warning — whose explanations have every placeholder filled
+twenty concurrent first-touch Brotli downloads share stable bytes and later conditional requests
+拟态物质 with fewer than 2 copies samples eligible identities independently of remaining stock

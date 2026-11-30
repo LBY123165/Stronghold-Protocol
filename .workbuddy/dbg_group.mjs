@@ -1,0 +1,20 @@
+import { makeCtx } from '../server/match/effectsMeta.js';
+import { DATA, makeMatch } from '../test/match/harness.js';
+const PACK = 'chess_item_5_07_e_a';
+const SMALL = 'chess_item_1_01_e_a';
+function stockData() { return { ...DATA, choices: { ...DATA.choices, pools: { ...DATA.choices.pools, test_group_item: { kind: 'equip', items: [PACK] } } } }; }
+const h = makeMatch({ humans: 7, seed: 11, fake: true, data: stockData() }).start().toPrep(1);
+const m = h.m, a = h.ps('p_0');
+const id = [...a.pool.entries.keys()].find(id => m.gd.tierOf(id) === 6 && m.gd.mergeCount(id) === 3);
+const cap = a.pool.cap(id);
+console.log('id', id, 'cap', cap);
+for (let i = 0; i < 2; i++) a.acquireChess(id, { silent: true });
+for (let i = 2; i < cap; i++) h.ps('p_1').acquireChess(id, { silent: true });
+const target = a.allChess().find(p => p.id === id);
+const mimic = a.acquireItem('chess_item_5_05_e_a');
+a.equip(mimic.uid, target.uid);
+console.log('entries.left', a.pool.entries.get(id).left, 'pool.left', a.pool.left(id));
+const ctx = makeCtx(m, a, { key: 'test' }, 'onTest');
+console.log('普通抽（不看库存）:', ctx.rollChess({ filter: x => x === id }));
+console.log('无视库存抽:', ctx.rollChess({ filter: x => x === id, ignoreCounts: true }));
+m.dispose();

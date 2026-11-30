@@ -1,0 +1,144 @@
+/* ==========================================================================================
+   guide.css — Flagship PRTS Tactical Manual Viewer (js/ui/guide.js)
+   19 official tutorial pages at 16:9, angled chapter tabs, ‹ › edge chevrons & telemetry dots.
+   Sits above modals (z-modal + 4) so it can be opened from settings as well.
+   ========================================================================================== */
+
+.guide {
+  position: fixed; inset: 0; z-index: calc(var(--z-modal) + 4);
+  display: grid; place-items: center;
+  background: radial-gradient(ellipse 85% 75% at 50% 42%, rgba(8, 15, 13, .82), rgba(3, 5, 4, .94));
+  -webkit-backdrop-filter: blur(8px) saturate(125%);
+  backdrop-filter: blur(8px) saturate(125%);
+  animation: guide-fade 180ms var(--ease-out);
+}
+@keyframes guide-fade { from { opacity: 0; } }
+
+.guide__box {
+  --bk-c: var(--mint-400);
+  position: relative; display: flex; flex-direction: column; gap: .12rem;
+  padding: .18rem .24rem .16rem;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .038), transparent .45rem),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .012) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, rgba(20, 29, 26, .97), rgba(9, 14, 12, .99));
+  border: 1px solid var(--line-2);
+  box-shadow: var(--bevel-top), var(--shadow-lg), 0 0 .48rem rgba(26, 251, 185, .08);
+  outline: none;
+  animation: guide-pop 220ms var(--ease-out);
+}
+.guide__box::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  top: -1px;
+  height: 2px;
+  background: linear-gradient(90deg, var(--mint-400), var(--mint-600) 35%, transparent 72%);
+  pointer-events: none;
+}
+@keyframes guide-pop { from { opacity: 0; transform: translateY(.12rem) scale(.985); } }
+
+/* header: title | chapter tabs | close */
+.guide__head { display: flex; align-items: center; gap: .3rem; min-height: .62rem; }
+.guide__titles { display: flex; flex-direction: column; gap: .02rem; min-width: 2.4rem; }
+.guide__title { margin: 0; font-size: calc(.3 * var(--t)); font-weight: 900; letter-spacing: .12em; color: var(--text-hi); line-height: 1.1; }
+.guide__chapters { display: flex; gap: .06rem; margin: 0 auto; }
+.guide__chapter {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .01rem;
+  min-width: 1.5rem; height: .56rem; padding: 0 .22rem;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, .015));
+  border: 1px solid var(--line-2);
+  color: var(--text-lo);
+  clip-path: polygon(.12rem 0, 100% 0, calc(100% - .12rem) 100%, 0 100%);
+  transition: color var(--t-fast) var(--ease-out), background-color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out), filter var(--t-fast) var(--ease-out);
+}
+.guide__chapter:hover { color: var(--text-hi); background: var(--mint-a10); border-color: var(--mint-600); }
+.guide__chapter.is-on {
+  color: var(--text-on-mint);
+  background: linear-gradient(180deg, var(--mint-400), var(--mint-500));
+  border-color: #8afbe0;
+  filter: drop-shadow(0 0 .12rem rgba(26, 251, 185, .32));
+}
+.guide__chname { font-size: calc(.19 * var(--t)); font-weight: 700; letter-spacing: .1em; }
+.guide__chmicro { font-family: var(--font-display); font-size: calc(.1 * var(--t)); letter-spacing: .24em; opacity: .78; }
+.guide__close {
+  width: .56rem; height: .56rem; display: grid; place-items: center; flex: none;
+  background: var(--bg-well); border: 1px solid var(--line-2); box-shadow: var(--bevel-top); color: var(--text-md);
+  transition: color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out), background-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
+}
+.guide__close .icon { width: .3rem; height: .3rem; }
+.guide__close:hover { color: #fff; border-color: var(--red-premium); background: var(--red-a20); box-shadow: 0 0 .16rem rgba(255, 88, 88, .28); }
+.guide__close:focus-visible { outline: 2px solid var(--mint-400); outline-offset: 2px; }
+
+/* page stage (16:9) with edge buttons */
+.guide__stage { position: relative; }
+.guide__page {
+  position: relative; overflow: hidden;
+  width: min(calc(96vw - .5rem), calc((100vh - 2.3rem) * 16 / 9));
+  aspect-ratio: 16 / 9;
+  background:
+    repeating-linear-gradient(135deg, rgba(70, 224, 180, .04) 0 .02rem, transparent .02rem .14rem),
+    var(--bg-0);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--bevel-well);
+}
+/* the pages are stored squashed to 1024²: stretch back to 16:9 */
+.guide__page img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; user-select: none; opacity: 0; transition: opacity 160ms var(--ease-out); }
+.guide__page.is-loaded img { opacity: 1; }
+.guide__loading { position: absolute; inset: 0; display: grid; place-items: center; }
+.guide__nav {
+  position: absolute; top: 0; bottom: 0; z-index: 2; width: 1rem; display: grid; place-items: center;
+  color: rgba(244, 247, 246, .74); background: transparent; border: 0;
+  transition: color var(--t-fast) var(--ease-out), background var(--t-fast) var(--ease-out);
+}
+.guide__nav .icon { width: .52rem; height: .52rem; filter: drop-shadow(0 0 .08rem rgba(0, 0, 0, .92)); transition: transform var(--t-fast) var(--ease-out); }
+.guide__prev { left: 0; background: linear-gradient(90deg, rgba(4, 7, 6, .48), transparent); }
+.guide__next { right: 0; background: linear-gradient(270deg, rgba(4, 7, 6, .48), transparent); }
+.guide__nav:hover { color: var(--mint-400); }
+.guide__prev:hover { background: linear-gradient(90deg, rgba(4, 7, 6, .72), transparent); }
+.guide__next:hover { background: linear-gradient(270deg, rgba(4, 7, 6, .72), transparent); }
+.guide__prev:hover .icon { transform: translateX(-2px); }
+.guide__next:hover .icon { transform: translateX(2px); }
+
+/* footer: chapter + title | dots | count */
+.guide__foot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: .3rem; min-height: .44rem; padding-top: .02rem; }
+.guide__label { display: flex; align-items: center; gap: .14rem; min-width: 0; }
+.guide__chtag {
+  flex: none; padding: .02rem .12rem; font-size: calc(.14 * var(--t)); font-weight: 700; letter-spacing: .1em;
+  color: var(--mint-400); border: 1px solid var(--mint-700); background: var(--mint-a10); box-shadow: var(--bevel-top);
+}
+.guide__ptitle { font-size: calc(.22 * var(--t)); font-weight: 700; letter-spacing: .06em; color: var(--text-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.guide__dots { display: flex; align-items: center; gap: .05rem; }
+.guide__dot {
+  width: .2rem; height: .08rem; padding: 0; border: 0; background: var(--line-2);
+  transition: background-color var(--t-fast) var(--ease-out), width var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
+}
+.guide__dot.is-first { margin-left: .14rem; }
+.guide__dot:hover { background: var(--line-3); }
+.guide__dot.is-on { width: .44rem; background: var(--mint-400); box-shadow: 0 0 .1rem rgba(26, 251, 185, .58); }
+.guide__count { justify-self: end; font-size: calc(.24 * var(--t)); color: var(--text-md); letter-spacing: .06em; }
+
+/* text fallback: the official tips when no tutorial page can be shown */
+.guide__stage--text { width: min(92vw, 10rem); max-height: calc(100vh - 2rem); overflow: auto; padding: .12rem .08rem; }
+.guide__tips ol { margin: .14rem 0 0; padding-left: .34rem; display: flex; flex-direction: column; gap: .08rem; }
+.guide__tips li { font-size: calc(.18 * var(--t)); line-height: 1.62; color: var(--text-md); }
+.guide__tips li::marker { color: var(--mint-400); font-family: var(--font-num); font-weight: 700; }
+
+/* standard trigger */
+.guide-btn .btn__icon { color: var(--mint-400); }
+
+@media (max-height: 560px) {
+  .guide__box { padding: .08rem .12rem; gap: .06rem; }
+  .guide__head { min-height: .5rem; }
+  .guide__titles { display: none; }
+  .guide__page { width: min(calc(96vw - .3rem), calc((100vh - 1.5rem) * 16 / 9)); }
+}
+
+/* official versions (DESIGN §35.23): the line under the header with another version on screen */
+.guide__vernote {
+  display: flex; align-items: center; gap: .08rem; margin: 0; padding: .04rem .12rem;
+  background: rgba(154, 212, 255, .07); border-left: 2px solid var(--ice);
+  color: var(--text-md); font-size: calc(.14 * var(--t)); overflow-wrap: anywhere;
+}
+.guide__vernote .icon { flex: none; width: 1.1em; height: 1.1em; color: var(--ice); }

@@ -1,0 +1,25 @@
+CLI and server share environment-selected storage and persisted values win over the initial limit
+CLI notify explicitly queues a reference with UTF-8 confirmation; usage failures create nothing
+CLI shows without writes, persists valid limit and unlimited, rejects invalid arguments before filesystem writes
+CLI test runs the template harness with composed data
+Forge keeps custom skill heal 65/80 through import and composition, retaining official and step bounds
+Forge silent phases produce a cosmetic even without media and unknown fields remain skips
+a real pinned SIGTERM-ignoring probe leaves no grandson after trial close
+a socket that did not answer is terminated, and a hello-less one is closed
+all-bot match completes with script content and meta effects in production child
+asset-cache-limit persists Mbps budgets, defaults the client to total, and restores unlimited
+cleanup never follows command symlinks or writes through a symlinked command directory
+fewer connections than one chunk complete in the same tick, like the old loop
+m.toast frames: a string stays { text }; a msg() adds msgid + params beside its Chinese text
+native script HTTP routes serve exact descriptor bytes and JavaScript MIME under site CSP
+owner CLI toggles strict admission without erasing the AI ceiling and validates before writing
+real draft success and validation failure clean before sending, and the parent leaves no draft
+review: mixed rules/data retains declarations, permissions and bytes in validation, trial and save
+room content sets (P1c: gameplay plugins)
+room.js shows the fixed rule through t() and never asks the server to toggle it; en.json has the English
+same script battle is bit-identical in match child and loadBrowserSim, spectator fetches no scripts
+synthetic new hook imports as a validated content product
+test\\ui\\room-management.test.js
+the process entry exits with a clear configuration error for an invalid strategy
+trusted activate routes, immutable lobby copies and health run in a child
+成就统计 card: the lobby’s only statistics entry (no top-bar 统计数据 chip); this browser’s records read without writing, the official trophy medals

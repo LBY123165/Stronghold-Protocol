@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>卫戍协议：盟约 · 服务器运维后台</title>
+  <link rel="stylesheet" href="/admin/admin.css" />
+  <link rel="icon" href="/icons/favicon.ico" />
+</head>
+<body>
+  <header class="bar">
+    <div class="bar__brand">
+      <span class="bar__logo" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
+          <polygon points="16,2 29,9.5 29,22.5 16,30 3,22.5 3,9.5" stroke="currentColor" stroke-width="1.75" fill="rgba(70,224,180,0.1)" />
+          <polygon points="16,7 24,11.6 24,20.4 16,25 8,20.4 8,11.6" stroke="currentColor" stroke-width="1.1" stroke-opacity="0.55" />
+          <path d="M16 10.5V21.5M11.5 16H20.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
+        </svg>
+      </span>
+      <div class="bar__titles">
+        <span class="micro micro--mint">PRTS // BRIDGE OPS NEXUS</span>
+        <h1>STRONGHOLD · 运维后台</h1>
+        <p>卫戍协议：盟约 · 服务器监控与控制台</p>
+      </div>
+    </div>
+    <div class="bar__right">
+      <span id="badge-app" class="badge">v—</span>
+      <span id="badge-build" class="badge badge--dim">build —</span>
+      <span id="badge-state" class="badge badge--dim">未连接</span>
+      <span id="badge-who" class="badge badge--dim" hidden></span>
+      <button id="btn-logout" class="btn btn--ghost" type="button" hidden>退出登录</button>
+    </div>
+  </header>
+
+  <!-- 未配置 ADMIN_SECRET 时：整个后台不存在（服务端 404） -->
+  <section id="screen-disabled" class="screen screen--warn" hidden>
+    <div class="screen__stripe" aria-hidden="true"></div>
+    <div class="screen__head">
+      <span class="micro micro--amber">SYSTEM OFFLINE // NO ADMIN_SECRET</span>
+      <h2>后台未启用</h2>
+    </div>
+    <div class="screen__body">
+      <p>这台服务器没有配置 <code>ADMIN_SECRET</code>，因此运维后台整体关闭（这是刻意的：没有默认口令）。</p>
+      <ol class="steps">
+        <li>生成一个长密钥：<code>openssl rand -hex 32</code></li>
+        <li>写进服务配置：<code>Environment=ADMIN_SECRET=…</code>（或 <code>ADMIN_SECRET_FILE=/etc/stronghold/admin.secret</code>）</li>
+        <li>重启服务：<code>systemctl restart stronghold</code></li>
+      </ol>
+      <p class="dim">详见项目内的 <code>docs/ADMIN.md</code> 与 <code>docs/DEPLOY-LINUX.md</code>。</p>
+    </div>
+  </section>
+
+  <section id="screen-login" class="screen" hidden>
+    <div class="screen__stripe" aria-hidden="true"></div>
+    <div class="screen__head">
+      <span class="micro micro--mint">TERMINAL AUTH // PRTS LEVEL-4 CLEARANCE</span>
+      <h2>管理员验证</h2>
+    </div>
+    <div class="screen__body">
+      <p class="dim">管理员账号登录（多位运维各用各的账号，公告会记录发布者）；也可以输入服务器配置的 <code>ADMIN_SECRET</code> 以主密钥身份进入。</p>
+      <form id="login-form" autocomplete="off">
+        <div class="login-field">
+          <label for="login-id"><span class="micro">OPERATOR ID</span> 管理员账号</label>
+          <input id="login-id" type="text" placeholder="管理员账号 ID（主密钥登录可留空）" autocomplete="username" />
+        </div>
+        <div class="login-field">
+          <label for="login-secret"><span class="micro">CREDENTIAL / SECRET</span> 验证凭据</label>
+          <input id="login-secret" type="password" placeholder="密码 / 管理员密钥" required autocomplete="current-password" />
+        </div>
+        <div class="login-actions">
+          <button class="btn btn--primary btn--lg" type="submit">进入控制台</button>
+        </div>
+        <p id="login-error" class="error" role="alert" hidden></p>
+      </form>
+    </div>
+  </section>
+
+  <main id="dashboard" hidden>
+    <!-- 概览 -->
+    <section class="grid grid--kpi" aria-label="概览">
+      <article class="card card--kpi card--mint">
+        <div class="card__top">
+          <span class="micro micro--mint">01 // NET TELEMETRY</span>
+          <h3>在线 / 会话</h3>
+        </div>
+        <p class="stat"><span id="stat-conn">0</span><small> 连接</small></p>
+        <p class="sub"><span id="stat-sessions" class="num">0</span> 会话 · <span id="stat-humans" class="num">0</span> 名玩家</p>
+      </article>
+      <article class="card card--kpi card--ice">
+        <div class="card__top">
+          <span class="micro micro--ice">02 // SECTOR MATRIX</span>
+          <h3>房间 / 对局</h3>
+        </div>
+        <p class="stat"><span id="stat-rooms">0</span><small> 房间</small></p>
+        <p class="sub"><span id="stat-matches" class="num">0</span> 局进行中 · <span id="stat-bots" class="num">0</span> AI · <span id="stat-spec" class="num">0</span> 观战</p>
+      </article>
+      <article class="card card--kpi card--amber">
+        <div class="card__top">
+          <span class="micro micro--amber">03 // RUNTIME CORE</span>
+          <h3>进程</h3>
+        </div>
+        <p class="stat"><span id="stat-rss">0</span><small> MB RSS</small></p>
+        <p class="sub">堆 <span id="stat-heap" class="num">0</span> MB · 运行 <span id="stat-uptime" class="num">—</span></p>
+      </article>
+      <article class="card card--kpi card--slate">
+        <div class="card__top">
+          <span class="micro">04 // HOST NODE</span>
+          <h3>主机</h3>
+        </div>
+        <p class="stat stat--compact"><span id="stat-load">—</span></p>
+        <p class="sub">内存 <span id="stat-sysmem" class="num">—</span> · <span id="stat-host">—</span></p>
+      </article>
+    </section>
+
+    <!-- 运维动作 -->
+    <section class="panel">
+      <div class="panel__head">
+        <div class="panel__titles">
+          <span class="micro micro--mint">COMMAND DISPATCH // 战术指令下发</span>
+          <h2>运维动作</h2>
+        </div>
+      </div>
+      <div class="actions">
+        <div class="action">
+          <div class="action__head">
+            <span class="micro">GLOBAL TICKER &amp; TOAST</span>
+            <h3>全服广播</h3>
+          </div>
+          <p class="dim">给每个在线玩家推一条提示（同时进入顶部滚动条）。</p>
+          <div class="row">
+            <input id="bcast-text" type="text" maxlength="300" placeholder="例如：22:30 维护重启，请提前结束本局" />
+            <select id="bcast-kind" aria-label="广播级别">
+              <option value="info">提示</option>
+              <option value="success">成功</option>
+              <option value="warn">警告</option>
+              <option value="error">严重</option>
+            </select>
+            <button id="btn-bcast" class="btn btn--primary" type="button">发送</button>
+          </div>
+        </div>
+        <div class="action action--warn">
+          <div class="action__head">
+            <span class="micro micro--amber">TRAFFIC SHIELD</span>
+            <h3>维护模式 <span id="maint-badge" class="badge badge--dim">正常</span></h3>
+          </div>
+          <p class="dim">开启后：拒绝新房间与新加入、冻结进行中的对局（客户端会显示保护状态）。关掉即恢复。</p>
+          <div class="row">
+            <button id="btn-maint-on" class="btn btn--warn" type="button">开启维护模式</button>
+            <button id="btn-maint-off" class="btn btn--ghost" type="button">关闭</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 房间 -->
+    <section class="panel">
+      <div class="panel__head">
+        <div class="panel__titles">
+          <span class="micro micro--ice">ACTIVE SECTORS // 实时房间遥测</span>
+          <h2>房间 <span id="rooms-count" class="badge badge--dim">0</span></h2>
+        </div>
+      </div>
+      <div class="tablewrap">
+        <table id="rooms">
+          <thead>
+            <tr>
+              <th>房间</th><th>模式</th><th>难度</th><th class="num">容量</th><th class="num">真人</th><th class="num">AI</th><th class="num">观战</th>
+              <th>状态</th><th>阶段</th><th class="num">回合</th><th>卡池组</th><th>存在</th><th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="rooms-body"></tbody>
+        </table>
+      </div>
+      <p id="rooms-empty" class="empty-note dim">当前没有房间。</p>
+    </section>
+
+    <!-- 公告 -->
+    <section class="panel">
+      <div class="panel__head">
+        <div class="panel__titles">
+          <span class="micro micro--mint">BULLETIN BOARD // 全服公告编排</span>
+          <h2>公告 <span id="ann-count" class="badge badge--dim">0</span>
+            <span id="ann-pinned" class="badge badge--dim" hidden>已置顶</span>
+          </h2>
+        </div>
+      </div>
+      <p class="dim panel__lead">发布即刻生效，玩家进站自动看到；公告的作者 ID 会显示在标题下方。已发布的公告可以「修改」标题与正文（编号、发布时间和历史位置不变）。</p>
+
+      <details class="subpanel" id="ann-form-panel">
+        <summary id="ann-form-summary">发布新公告</summary>
+        <div class="ann-form">
+          <div class="form-grid">
+            <label>ID（留空自动生成；只能用小写字母、数字、下划线、连字符）
+              <input id="ann-id" type="text" maxlength="64" placeholder="welcome" />
+            </label>
+            <label>标题（最多 120 字）
+              <input id="ann-title" type="text" maxlength="120" placeholder="开服公告" />
+            </label>
+          </div>
+          <label>正文（Markdown，最多 50000 字）
+            <textarea id="ann-body" rows="8" placeholder="## 服务器维护通知&#10;&#10;今晚 02:00–04:00 维护，请提前下线。"></textarea>
+          </label>
+          <div class="row">
+            <label class="chk chk--inline"><input type="checkbox" id="ann-pin" /> 同时置顶（会取消其他置顶）</label>
+            <button id="btn-ann-publish" class="btn btn--primary" type="button">发布</button>
+            <button id="btn-ann-clear" class="btn btn--ghost" type="button">清空表单</button>
+          </div>
+          <p id="ann-msg" class="dim status-msg"></p>
+        </div>
+      </details>
+
+      <div class="tablewrap">
+        <table id="announcements">
+          <thead>
+            <tr><th>ID</th><th>标题</th><th>发布者</th><th>发布时间</th><th>状态</th><th>操作</th></tr>
+          </thead>
+          <tbody id="ann-body-list"></tbody>
+        </table>
+      </div>
+      <p id="ann-empty" class="empty-note dim">还没有发布过公告。</p>
+    </section>
+
+    <!-- OneBot 群招募 -->
+    <section class="panel" id="onebot-panel">
+      <div class="panel__head">
+        <div class="panel__titles">
+          <span class="micro micro--ice">RELAY BRIDGE // ONEBOT V11 协议网桥</span>
+          <h2>OneBot 群招募 <span id="ob-badge" class="badge badge--dim">未连接</span></h2>
+        </div>
+      </div>
+      <p class="dim panel__lead">房间内的「招募」按钮会把模板填上房间信息，经 OneBot 11 发到目标 QQ 群。连接方式二选一：<strong>正向</strong>（本服作客户端，连接 OneBot 实现开放的 ws 地址，适合 OneBot 和游戏服在同一台机器/内网）或<strong>反向</strong>（OneBot 实现作为客户端连入本服的 <code id="ob-path">/onebot/ws</code>，适合 OneBot 所在机器没有公网）。</p>
+      <div class="ann-form ann-form--flush">
+        <label class="chk chk--inline"><input type="checkbox" id="ob-enabled" /> 启用群招募（满足条件的房间显示「招募」按钮）</label>
+        <div class="form-grid">
+          <label>连接方式
+            <select id="ob-mode">
+              <option value="client">正向 WS · 本服作为客户端连接 OneBot</option>
+              <option value="server">反向 WS · OneBot 连入本服 /onebot/ws</option>
+            </select>
+          </label>
+          <label id="ob-url-row">OneBot 正向 WS 地址（ws:// 或 wss://）
+            <input id="ob-url" type="text" maxlength="200" placeholder="ws://127.0.0.1:3001" />
+          </label>
+        </div>
+        <p class="dim callout" id="ob-server-hint" hidden>反向模式：在 OneBot 实现里添加「反向 WebSocket 连接」，地址填
+          <code id="ob-server-url">ws://本服地址:端口/onebot/ws</code>（本页面所在的地址就是它，直接复制下面这段即可），Token 与下方一致。启用前必须设置 Token——这条通道暴露在本服端口上，没有 Token 时一律拒绝连接。</p>
+        <div class="form-grid">
+          <label>Access Token（<span id="ob-token-hint">未设置</span>；留空表示不修改）
+            <input id="ob-token" type="password" maxlength="128" placeholder="留空保持不变" />
+          </label>
+          <label>招募链接基址（{link} 生成「<code>基址/?room=密钥</code>」直接加入链接；留空渲染为空）
+            <input id="ob-link-base" type="text" maxlength="200" placeholder="https://game.example.com" />
+          </label>
+          <label>招募冷却（秒，同一房间最小间隔 0–3600）
+            <input id="ob-cooldown" type="number" min="0" max="3600" value="60" />
+          </label>
+        </div>
+        <div class="form-grid">
+          <label>目标群号（每行或逗号分隔一个，最多 10 个）
+            <textarea id="ob-groups" rows="3" placeholder="123456789&#10;987654321"></textarea>
+          </label>
+          <label>招募信息模板（最多 600 字；占位符 {room}、{host}、{players}、{capacity}、{difficulty}、{mode}、{link}）
+            <textarea id="ob-template" rows="3"></textarea>
+          </label>
+        </div>
+        <div class="row">
+          <button id="btn-ob-save" class="btn btn--primary" type="button">保存并应用</button>
+          <button id="btn-ob-reconnect" class="btn btn--ghost" type="button">立即重连</button>
+          <button id="btn-ob-test" class="btn btn--warn" type="button">发送测试消息</button>
+          <button id="btn-ob-clear-token" class="btn btn--ghost" type="button">清除 Token</button>
+        </div>
+        <p id="ob-msg" class="dim status-msg"></p>
+        <pre id="ob-status" class="mono">—</pre>
+      </div>
+    </section>
+
+    <!-- 运维账号（仅主密钥） -->
+    <section class="panel" id="operators-panel" hidden>
+      <div class="panel__head">
+        <div class="panel__titles">
+          <span class="micro micro--amber">OWNER CLEARANCE // 运维席位授权</span>
+          <h2>运维账号 <span id="operators-count" class="badge badge--dim">0</span></h2>
+        </div>
+      </div>
+      <p class="dim panel__lead">多位管理员各用各的账号登录后台；公告的作者栏会记录发布公告的账号 ID。仅主密钥（<code>ADMIN_SECRET</code>）可以管理账号。</p>
+
+      <details class="subpanel">
+        <summary>新建运维账号</summary>
+        <div class="ann-form">
+          <div class="form-grid">
+            <label>账号 ID（小写字母、数字、下划线、连字符，3–32 位；公告里显示的就是它）
+              <input id="op-id" type="text" maxlength="32" placeholder="alice" />
+            </label>
+            <label>显示名称（可留空，默认同 ID）
+              <input id="op-name" type="text" maxlength="40" placeholder="小爱" />
+            </label>
+            <label>密码（至少 8 位）
+              <input id="op-password" type="password" maxlength="128" placeholder="至少 8 位" />
+            </label>
+          </div>
+          <div class="row">
+            <button id="btn-op-create" class="btn btn--primary" type="button">创建账号</button>
+            <button id="btn-op-clear" class="btn btn--ghost" type="button">清空</button>
+          </div>
+          <p id="op-msg" class="dim status-msg"></p>
+        </div>
+      </details>
+
+      <div class="tablewrap">
+        <table id="operators">
+          <thead>
+            <tr><th>ID</th><th>名称</th><th>创建于</th><th>最近登录</th><th>状态</th><th>操作</th></tr>
+          </thead>
+          <tbody id="operators-body"></tbody>
+        </table>
+      </div>
+      <p id="operators-empty" class="empty-note dim">还没有运维账号。用上面的表单创建一个，之后就能用「账号 + 密码」登录了。</p>
+    </section>
+
+    <!-- 账号 -->
+    <section class="panel">
+      <div class="panel__head">
+        <div class="panel__titles">
+          <span class="micro micro--mint">PLAYER REGISTRY // 玩家档案管理</span>
+          <h2>账号 <span id="accounts-count" class="badge badge--dim">0</span></h2>
+        </div>
+      </div>
+      <div class="row row--toolbar">
+        <input id="acct-query" type="search" maxlength="64" placeholder="按用户名搜索（留空列出全部）" />
+        <button id="btn-acct-refresh" class="btn btn--ghost" type="button">刷新</button>
+      </div>
+      <div class="tablewrap">
+        <table id="accounts">
+          <thead>
+            <tr>
+              <th>用户名</th><th>注册于</th><th class="num">皮肤</th><th class="num">登录设备</th><th>状态</th><th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="accounts-body"></tbody>
+        </table>
+      </div>
+      <p id="accounts-empty" class="empty-note dim">没有匹配的账号。</p>
+    </section>
+
+    <!-- 只读信息 -->
+    <section class="grid grid--info">
+      <article class="card card--panel">
+        <div class="card__top">
+          <span class="micro micro--mint">READ-ONLY CONFIG</span>
+          <h3>服务器设置（只读）</h3>
+        </div>
+        <pre id="info-settings" class="mono">—</pre>
+        <p class="dim">修改请用 CLI：<code>node tools/server-settings.mjs …</code>（该仓库明确不为设置提供 HTTP 写入）。</p>
+      </article>
+      <article class="card card--panel">
+        <div class="card__top">
+          <span class="micro micro--ice">ASSET CACHE MANIFEST</span>
+          <h3>素材预缓存</h3>
+        </div>
+        <pre id="info-assets" class="mono">—</pre>
+      </article>
+    </section>
+
+    <!-- 日志 -->
+    <section class="panel">
+      <div class="panel__head">
+        <div class="panel__titles">
+          <span class="micro micro--mint">LIVE TELEMETRY // 实时事件流</span>
+          <h2>实时日志 <span class="badge badge--dim" id="logs-count">0</span></h2>
+        </div>
+        <label class="chk chk--inline"><input type="checkbox" id="logs-follow" checked /> 自动滚动</label>
+      </div>
+      <pre id="logs" class="logs mono" aria-live="polite"></pre>
+    </section>
+
+    <footer class="foot dim">
+      <span class="micro">PRTS BRIDGE OPS //</span>
+      只读监控 + 运维动作（广播 / 维护模式 / 关闭房间）+ 公告管理（发布 / 修改 / 置顶 / 通知）+ OneBot 群招募配置 + 运维账号管理（仅主密钥）。
+      服务器设置由 CLI 写入，见 <code>docs/ADMIN.md</code>。
+    </footer>
+  </main>
+
+  <script type="module" src="/admin/admin.js"></script>
+</body>
+</html>

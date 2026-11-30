@@ -1,0 +1,592 @@
+/* ==========================================================================================
+   public/studio/console.css — Standalone PRTS Battle Sandbox & Telemetry Console (DESIGN §34.8)
+   Uses crisp CSS pixel scale (14px) independently of the game's 1920×1080 rem scale, while
+   inheriting the Flagship Rhodes Island Tactical Techwear palette and bevel tokens.
+   ========================================================================================== */
+
+.sc-app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-hi);
+}
+
+/* ---- Pixel-Scaled Frosted Top Command Bar ---- */
+.sc-app .st-top {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  gap: 12px;
+  padding: 11px 22px;
+  background: linear-gradient(180deg, rgba(8, 13, 11, .94), rgba(12, 18, 16, .85));
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(135%);
+  border-bottom: 1px solid var(--line-2);
+}
+
+.sc-app .st-top::after {
+  left: 22px;
+  right: 22px;
+}
+
+.sc-app .st-top__brand {
+  padding-left: 13px;
+}
+
+.sc-app .st-top__brand::before {
+  top: 2px;
+  bottom: 2px;
+}
+
+.sc-app .st-top h1 {
+  font-size: 18px;
+  letter-spacing: .07em;
+}
+
+.sc-app .st-top > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 13px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  color: var(--text-md);
+  text-decoration: none;
+  background: rgba(13, 20, 18, .72);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--bevel-top);
+  transition:
+    color var(--t-fast) var(--ease-out),
+    border-color var(--t-fast) var(--ease-out),
+    background-color var(--t-fast) var(--ease-out),
+    box-shadow var(--t-med) var(--ease-out);
+}
+
+.sc-app .st-top > a:hover {
+  color: var(--mint-400);
+  border-color: var(--mint-600);
+  background: rgba(70, 224, 180, .10);
+  box-shadow: var(--bevel-top), 0 0 14px rgba(26, 251, 185, .18);
+}
+
+.sc-app .st-top > a:focus-visible {
+  outline: 2px solid var(--mint-400);
+  outline-offset: 2px;
+}
+
+.sc-app .st-top .btn {
+  height: 32px;
+  min-width: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+  gap: 6px;
+}
+
+/* ---- Main Sandbox Container & Layout ---- */
+.sc-main {
+  width: 100%;
+  max-width: 1680px;
+  margin: 0 auto;
+  padding: 16px 22px 36px;
+}
+
+.sc-main > p:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 3px 10px;
+  font-size: 12px;
+  letter-spacing: .06em;
+  color: var(--mint-400);
+  background: rgba(70, 224, 180, .07);
+  border: 1px solid rgba(70, 224, 180, .26);
+  border-left: 3px solid var(--mint-500);
+}
+
+.sc-layout {
+  display: grid;
+  grid-template-columns: minmax(340px, 410px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.sc-live {
+  min-width: 0;
+  position: sticky;
+  top: 64px;
+}
+
+/* ---- Studio Key Gate & Alert Banners ---- */
+.sc-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  max-width: 640px;
+  margin: 12px 0;
+  padding: 16px 18px;
+  background: linear-gradient(180deg, rgba(20, 29, 26, .90), rgba(11, 16, 14, .95));
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--amber);
+  box-shadow: var(--bevel-top), 0 10px 28px rgba(0, 0, 0, .48);
+}
+
+.sc-key label {
+  flex: 1 1 260px;
+}
+
+.sc-app p.sc-error {
+  margin: 10px 0;
+  padding: 10px 14px;
+  border: 1px solid rgba(247, 167, 42, .48);
+  border-left: 3px solid var(--amber);
+  background: rgba(247, 167, 42, .11);
+  color: #ffd480;
+}
+
+/* ---- Collapsible PRTS Panels (details / summary) ---- */
+.sc-app details {
+  border: 1px solid var(--line-2);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .025), transparent 44px),
+    linear-gradient(180deg, rgba(18, 26, 23, .88), rgba(11, 16, 14, .93));
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(135%);
+  box-shadow: var(--bevel-top), 0 6px 20px rgba(0, 0, 0, .38);
+  padding: 12px 14px;
+  margin: 10px 0;
+  min-width: 0;
+}
+
+.sc-app details > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -12px -14px;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  color: var(--mint-400);
+  cursor: pointer;
+  list-style: none;
+  transition: background-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out);
+}
+
+.sc-app details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sc-app details > summary::before {
+  content: '▸';
+  display: inline-block;
+  color: var(--mint-500);
+  transition: transform var(--t-fast) var(--ease-out);
+}
+
+.sc-app details[open] > summary {
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(90deg, rgba(70, 224, 180, .06), transparent 65%);
+}
+
+.sc-app details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.sc-app details > summary:hover {
+  background: rgba(70, 224, 180, .06);
+  color: #adffe7;
+}
+
+/* ---- Tactical Form Controls & Buttons ---- */
+.sc-app label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-md);
+}
+
+.sc-app input,
+.sc-app select,
+.sc-app textarea {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-hi);
+  background-color: var(--bg-well);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--bevel-well);
+  padding: 6px 10px;
+  min-height: 32px;
+  min-width: 0;
+  transition:
+    border-color var(--t-fast) var(--ease-out),
+    box-shadow var(--t-med) var(--ease-out),
+    background-color var(--t-fast) var(--ease-out);
+}
+
+.sc-app input:hover:not(:disabled),
+.sc-app select:hover:not(:disabled),
+.sc-app textarea:hover:not(:disabled) {
+  border-color: var(--line-3);
+}
+
+.sc-app input:focus,
+.sc-app select:focus,
+.sc-app textarea:focus {
+  outline: none;
+  background-color: rgba(5, 11, 9, .95);
+  border-color: var(--mint-500);
+  box-shadow: var(--bevel-well), 0 0 0 1px rgba(70, 224, 180, .20), 0 0 16px rgba(26, 251, 185, .15);
+}
+
+.sc-app input[type="number"] {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.sc-app select {
+  width: 100%;
+  cursor: pointer;
+}
+
+.sc-app select option {
+  background-color: var(--bg-1);
+  color: var(--text-hi);
+}
+
+.sc-app textarea {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  background-color: #050807;
+  resize: vertical;
+}
+
+.sc-app input[type="checkbox"] {
+  align-self: start;
+  width: 15px;
+  height: 15px;
+  min-height: 15px;
+  padding: 0;
+  margin: 2px 6px 0 0;
+  accent-color: var(--mint-500);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.sc-app button {
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  color: var(--text-hi);
+  background-color: var(--bg-3);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, 0) 50%, rgba(0, 0, 0, .18));
+  border: 1px solid var(--line-2);
+  box-shadow: var(--bevel-top), 0 2px 8px rgba(0, 0, 0, .3);
+  padding: 6px 12px;
+  min-height: 32px;
+  min-width: 0;
+  cursor: pointer;
+  transition:
+    background-color var(--t-fast) var(--ease-out),
+    border-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out),
+    box-shadow var(--t-med) var(--ease-out),
+    transform var(--t-fast) var(--ease-out);
+}
+
+.sc-app button:hover:not(:disabled) {
+  background-color: var(--bg-4);
+  border-color: var(--mint-600);
+  box-shadow: var(--bevel-top), 0 0 14px rgba(70, 224, 180, .20);
+}
+
+.sc-app button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.sc-app button:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.sc-app button:focus-visible {
+  outline: 2px solid var(--mint-400);
+  outline-offset: 2px;
+}
+
+.sc-app input:focus-visible,
+.sc-app select:focus-visible,
+.sc-app textarea:focus-visible {
+  outline: 2px solid var(--mint-400);
+  outline-offset: 1px;
+}
+
+/* Primary Play / Pause button in the timeline control bar */
+.sc-app button[data-testid="console-play"] {
+  color: var(--text-on-mint);
+  background-color: var(--mint-500);
+  background-image:
+    repeating-linear-gradient(-55deg, rgba(0, 0, 0, .18) 0 2px, transparent 2px 6px),
+    linear-gradient(180deg, rgba(255, 255, 255, .24), rgba(255, 255, 255, 0) 48%, rgba(0, 0, 0, .14));
+  background-size: 22px 100%, 100% 100%;
+  background-position: right center, 0 0;
+  background-repeat: no-repeat;
+  border-color: #7af0cf;
+  padding-inline: 16px;
+}
+
+.sc-app button[data-testid="console-play"]:hover:not(:disabled) {
+  background-color: var(--mint-400);
+  border-color: #b4ffea;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .36), 0 0 18px rgba(26, 251, 185, .42);
+}
+
+.sc-app p {
+  margin: 8px 0;
+  color: var(--text-lo);
+  font-size: 12.5px;
+}
+
+.sc-fields {
+  display: grid;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.sc-search {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  background: rgba(6, 10, 9, .52);
+  border: 1px solid var(--line);
+}
+
+/* ---- Scenario & Timeline Control Bars ---- */
+.sc-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px 10px;
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  background: linear-gradient(180deg, rgba(20, 29, 26, .92), rgba(12, 18, 16, .94));
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
+  backdrop-filter: blur(12px) saturate(130%);
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--mint-500);
+  box-shadow: var(--bevel-top), 0 6px 18px rgba(0, 0, 0, .38);
+}
+
+.sc-toolbar label {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-lo);
+}
+
+.sc-toolbar select {
+  width: auto;
+  min-height: 30px;
+  padding: 4px 8px;
+}
+
+.sc-toolbar [role="status"] {
+  margin-left: auto;
+  padding: 3px 10px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--mint-400);
+  background: rgba(70, 224, 180, .10);
+  border: 1px solid rgba(70, 224, 180, .36);
+}
+
+/* ---- Live Battle Viewport Frame & Telemetry Readout ---- */
+.sc-canvas {
+  height: min(54vh, 640px);
+  min-height: 320px;
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(75% 65% at 50% 50%, rgba(26, 251, 185, .035), transparent 72%),
+    #050807;
+  border: 1px solid var(--line-2);
+  box-shadow: var(--bevel-well), 0 10px 30px rgba(0, 0, 0, .52);
+}
+
+.sc-live > p[role="status"] {
+  margin: 8px 0 4px;
+  padding: 6px 12px;
+  font-family: var(--font-num);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .04em;
+  color: var(--text-hi);
+  background: rgba(12, 18, 16, .86);
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--mint-400);
+}
+
+/* ---- Preformatted Telemetry & Logs ---- */
+.sc-app pre {
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 260px;
+  overflow: auto;
+  font: 12px/1.55 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-md);
+  background: #050807;
+  border: 1px solid var(--line);
+  box-shadow: var(--bevel-well);
+}
+
+.sc-app code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--mint-400);
+  overflow-wrap: anywhere;
+}
+
+/* ---- 9×4 Tactical Deployment Grid ---- */
+.sc-grid {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 3px;
+  padding: 6px;
+  background: #050807;
+  border: 1px solid var(--line-2);
+  box-shadow: var(--bevel-well);
+}
+
+.sc-app .sc-grid .sc-tile {
+  height: 42px;
+  min-height: 42px;
+  font-family: var(--font-num);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .01em;
+  line-height: 1.15;
+  padding: 2px;
+  overflow: hidden;
+  box-shadow: none;
+  background-image: none;
+}
+
+.sc-app .sc-grid .sc-tile.melee {
+  background-color: #162b24;
+  border-color: #2b5245;
+  color: #cbe8df;
+}
+
+.sc-app .sc-grid .sc-tile.ranged {
+  background-color: #1b2833;
+  border-color: #385166;
+  color: #d2e6f7;
+}
+
+.sc-app .sc-grid .sc-tile.blocked {
+  background-color: #0b100e;
+  background-image: repeating-linear-gradient(-45deg, rgba(255, 255, 255, .02) 0 2px, transparent 2px 6px);
+  border-color: #1c2623;
+  color: #55635e;
+}
+
+.sc-app .sc-grid .sc-tile.selected {
+  border-color: var(--mint-400);
+  box-shadow: inset 0 0 0 1px var(--mint-400), 0 0 12px rgba(26, 251, 185, .36);
+  color: #fff;
+}
+
+/* ---- Deployed Unit List, Bonds & Dual Log Columns ---- */
+.sc-bond,
+.sc-logs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.sc-unit-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sc-unit-list li {
+  display: flex;
+  gap: 6px;
+}
+
+.sc-unit-list li button:first-child {
+  flex: 1;
+  text-align: left;
+  border-left: 2px solid var(--mint-600);
+}
+
+.sc-unit-list li button:last-child {
+  color: #ff8a8a;
+  border-color: rgba(255, 88, 88, .42);
+  background-color: rgba(255, 88, 88, .08);
+  background-image: none;
+}
+
+.sc-unit-list li button:last-child:hover:not(:disabled) {
+  color: #fff;
+  background-color: #b8291e;
+  border-color: #ff786b;
+}
+
+.sc-support {
+  margin-top: 18px;
+}
+
+.sc-support ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+  color: var(--text-md);
+  font-size: 12.5px;
+  line-height: 1.68;
+}
+
+.sc-support li {
+  margin: 4px 0;
+}
+
+@media (max-width: 1024px) {
+  .sc-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .sc-live {
+    position: static;
+    grid-row: 1;
+  }
+
+  .sc-logs {
+    grid-template-columns: 1fr;
+  }
+
+  .sc-main {
+    padding: 12px 14px 28px;
+  }
+}

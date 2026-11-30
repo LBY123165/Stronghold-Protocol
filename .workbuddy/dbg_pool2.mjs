@@ -1,0 +1,10 @@
+import { makeMatch } from '../test/match/harness.js';
+const h = makeMatch({ mode: 'solo', difficulty: 'HARD', seed: 11, fake: true }).start().toPrep();
+const m = h.m;
+const g = m.poolGroups[0].pool;
+console.log('bannedChess count:', m.bannedChess.length);
+console.log('bannedChess:', m.bannedChess.slice(0, 25));
+console.log('group pool 有但 banned 列表没有的差集(应为空):');
+const gIds = new Set(g.entries.keys());
+console.log(m.bannedChess.filter(id => !gIds.has(id)));
+m.dispose();

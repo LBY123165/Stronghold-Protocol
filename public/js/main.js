@@ -39,16 +39,14 @@
 
 // Polyfills first (older Safari / Firefox ESR): every module evaluated after this one sees them.
 import './ui/compat.js';
+import { ReleaseNotesHost } from './ui/releaseNotes.js';
 import { render } from '../vendor/preact.module.js';
 import { useErrorBoundary } from '../vendor/hooks.module.js';
 import { html, UiHosts, Button, MicroLabel, closeAllDialogs } from './ui/components.js';
 import { ConnectionBanner } from './ui/connBanner.js';
-import { EmergencyBanner } from './ui/emergencyBanner.js';
-// 断线接管投票 (GitHub #338 follow-up): an overlay over any route — a seat may drop in any phase
-import { TakeoverHost } from './ui/takeover.js';
 import { ToastHost, toast, toastError, describeError } from './ui/toasts.js';
 import { net, identity, NetError } from './net.js';
-import { store, useStore, emptyMatch, selectRoute, sessionResetNotice, isSpectating, emergencyActive, activeSeatId } from './store.js';
+import { store, useStore, emptyMatch, selectRoute, sessionResetNotice, isSpectating } from './store.js';
 import { data } from './data.js';
 import { GAME_FILES } from './ui/gameComponents.js';
 import { TitleScreen, sanitizeName } from './screens/title.js';
@@ -60,33 +58,29 @@ import { audio, installAudio } from './audio.js';
 import { installLobbyMedia } from './ui/lobbyMedia.js';
 import { settingsStore } from './ui/settings.js';
 import { GuideHost } from './ui/guide.js';
-import { AnnouncementHost, installAnnouncements } from './ui/announcements.js';
-import { UrgentAnnouncementHost, installUrgentAnnouncements } from './ui/urgentAnnouncements.js';
-import { AssetCacheHost, installAssetCache } from './ui/assetCache.js';
 import { installDeviceSupport, useFullscreen, useScreenWakeLock } from './ui/device.js';
 import { isCombatPhase } from './ui/gameLogic/phases.js';
-import { registerImportedAssetWorker, assetCache } from './assetCache.js';
+import { registerImportedAssetWorker } from './assetCache.js';
 import { LoadoutHost } from './screens/loadout.js';
 import { StatsHost, useStatsOpen } from './screens/stats.js';
+import { LobbyPluginHost } from './ui/pluginTag.js';
 import { CoveredVersionVote } from './ui/versionVote.js';
 import { installRehearsal } from './battle/rehearsal.js';
 import { recordResult, installStatsRecorder } from './ui/stats.js';
 import { installLoadoutSync, installOwnershipSync, installDiySync, installSkinsSync, installCardSync, installSettingsViews, loadoutStore } from './ui/loadoutSync.js';
-import { setSkins } from './ui/skins.js';
 import { startBuildGuard } from './ui/buildGuard.js';
-import { MAX_SEATS } from '../../shared/constants.js';
 import { initLang, useLang, tickerText } from './ui/lang.js';
 import { t, N_, translateWire } from '../../shared/i18n.js';
 import { recordError, installTrafficMeter } from './diag.js';
-import { installContent, installContentSet } from './content.js';
+import { installContent, installContentSet, installLobbyPlugins } from './content.js';
 import { cosmetics } from './cosmetics.js';
-import { installMatchChat, installLobbyChat } from './matchChat.js';
-import { sanitizeVersions, roomVersion, isDefaultVersion, matchFrameVersion } from './versions.js';
+import { sanitizeVersions, roomVersion, isDefaultVersion, matchFrameVersion, musicSeason, seasonOf, startupVersion, REGULATION_SEASON } from './versions.js';
+import { acceptedSpectatorSeats } from '../../shared/constants.js';
 
 const RESTORE_GRACE_MS = 1500;
 const JOIN_DELAY_MS = 350;
 const TICKER_KEEP = 20;
-const EMOTE_KEEP = MAX_SEATS * 4; // keep several seconds of messages even when every seat sends together
+const EMOTE_KEEP = 20;
 
 const SCREENS = { title: TitleScreen, lobby: LobbyScreen, room: RoomScreen, game: GameScreen };
 
@@ -158,21 +152,6 @@ function maybeFinishRestore() {
   }
 }
 
-/** Narrow-band emergency recovery may delay the large match snapshot after welcome. */
-function scheduleRestoreExpiry() {
-  clearTimeout(restoreTimer);
-  if (!store.get().ui.restoring || emergencyActive()) return;
-  restoreTimer = setTimeout(() => {
-    if (emergencyActive()) return;
-    const s = store.get();
-    const patch = {};
-    if (s.room && roomStateAt < welcomeAt) patch.room = null;
-    if (s.match.public && matchAt < welcomeAt) patch.match = emptyMatch();
-    store.set(patch);
-    store.patch('ui', { restoring: false });
-  }, RESTORE_GRACE_MS);
-}
-
 /**
  * Leave whatever room / match was on screen for the lobby with nothing stale left behind: open imperative dialogs,
  * the post-resume restore timer, ticker lines and emote bubbles of the old match (the battle runner and the 暂离 flag
@@ -191,25 +170,14 @@ function backToLobby() {
 const pluginCount = (content) => (content && Number.isInteger(content.plugins) && content.plugins > 0 ? content.plugins : 0);
 
 function onWelcome(msg) {
-  onEmergency(msg.emergency);
-  // An EMPTY account map must not erase this browser's choices: a fresh account, or an account store that has just
-  // moved/was unavailable, would otherwise wipe every selected skin on the next login. A non-empty account map is
-  // still authoritative (cross-device sync).
-  const savedSkins = msg.accountSkins;
-  if (savedSkins && typeof savedSkins === 'object' && !Array.isArray(savedSkins) && Object.keys(savedSkins).length) {
-    setSkins(savedSkins);
-  }
   identity.saveToken(msg.token);
   identity.rememberMatch(null);
   const prev = store.get();
   const prevId = prev.me.playerId;
   const name = typeof msg.name === 'string' && msg.name ? msg.name : prev.me.name;
   identity.saveName(name);
-  // a same-session reconnect keeps the handed-over seat on screen; a brand-new session has none
-  const control = prevId != null && prevId === msg.playerId && prev.me.control
-    ? prev.me.control : { active: null, seats: [] };
   store.set({
-    me: { playerId: msg.playerId ?? null, name, token: typeof msg.token === 'string' ? msg.token : null, control },
+    me: { playerId: msg.playerId ?? null, name, token: typeof msg.token === 'string' ? msg.token : null },
     // the server's content identity (DESIGN §32): the diagnostics name it (diag.js contentLine)
     content: msg.content && typeof msg.content.vanilla === 'string' ? { vanilla: msg.content.vanilla } : null,
     // how many unofficial plugins it has (P1a — absent: none; content.js fetches the catalogue only when there are some)
@@ -218,6 +186,8 @@ function onWelcome(msg) {
     testMode: msg.testMode === true,
     // the official versions the server enables (protocol §2; absent: the switch is off — versions.js)
     versions: sanitizeVersions(msg.versions),
+    // Absent or unusable: null, and the lobby hint falls back to MAX_SPECTATORS (an old server).
+    maxSpectators: acceptedSpectatorSeats(msg.maxSpectators),
   });
   welcomeAt = Date.now();
 
@@ -232,20 +202,17 @@ function onWelcome(msg) {
   } else if (prev.room || prev.match.public) {
     // Resumed session: the server re-pushes room/match state; drop whatever it doesn't.
     store.patch('ui', { restoring: true });
-    scheduleRestoreExpiry();
+    clearTimeout(restoreTimer);
+    restoreTimer = setTimeout(() => {
+      const s = store.get();
+      const patch = {};
+      if (s.room && roomStateAt < welcomeAt) patch.room = null;
+      if (s.match.public && matchAt < welcomeAt) patch.match = emptyMatch();
+      store.set(patch);
+      store.patch('ui', { restoring: false });
+    }, RESTORE_GRACE_MS);
   }
   schedulePendingJoin();
-}
-
-/** Tiny emergency frames are applied immediately, before any larger match push. */
-function onEmergency(msg) {
-  const wasActive = !!store.get().emergency?.active;
-  const active = msg?.active === true;
-  store.set({ emergency: active ? { active: true, reason: msg.reason || 'bandwidth',
-    since: Number.isFinite(msg.since) && msg.since > 0 ? msg.since : net.serverNow(),
-    ...(Number.isFinite(msg.retryAt) ? { retryAt: msg.retryAt } : {}) } : null });
-  assetCache.setEmergency(active);
-  if (wasActive && !active) toast(t('服务器带宽紧急保护已解除，对局继续；在线补齐需手动恢复'), 'success', { ttl: 6000 });
 }
 
 function onRoomState(msg) {
@@ -302,23 +269,31 @@ function wireNet() {
     const known = Object.hasOwn(CLOSE_REASON, String(msg.reason)) ? CLOSE_REASON[msg.reason] : null;
     toast(known ? t(known) : typeof msg.reason === 'string' && msg.reason.length < 60 ? t('同盟已关闭：{reason}', { reason: msg.reason }) : t('同盟已关闭'), 'warn');
   });
-  net.on('m.public', (msg) => { matchAt = Date.now(); store.patch('match', { public: payload(msg) }); maybeFinishRestore(); });
-  net.on('m.emergency', onEmergency);
-  net.on('m.private', (msg) => { matchAt = Date.now(); store.patch('match', { private: payload(msg) }); });
-  // 断线接管: the seats this client may control and the one on screen
-  net.on('m.control', (msg) => {
-    const active = typeof msg.active === 'string' ? msg.active : null;
-    const seats = Array.isArray(msg.seats)
-      ? msg.seats.filter((s) => s && typeof s.playerId === 'string')
-        .map((s) => ({ playerId: s.playerId, name: typeof s.name === 'string' ? s.name : s.playerId }))
-      : [];
-    store.patch('me', { control: { active, seats } });
+  net.on('m.public', (msg) => {
+    matchAt = Date.now();
+    const pub = payload(msg);
+    const prev = store.get().match.public;
+    // 「同盟盟约速查」（g.peek）只属于当前回合 / 阶段（peek.js 在该边界丢弃订阅）：缓存的名册不能越过它，
+    // 否则过期的准备期名单会被当成实时数据显示
+    const rollover = !!prev && (prev.phase !== pub.phase || prev.round !== pub.round);
+    store.patch('match', { public: pub, ...(rollover ? { peek: null } : {}) });
+    maybeFinishRestore();
   });
+  net.on('m.private', (msg) => { matchAt = Date.now(); store.patch('match', { private: payload(msg) }); });
   net.on('m.layer', (msg) => {
     const s = store.get();
-    if (selectRoute(s) === 'game' && msg.playerId === activeSeatId(s)) audio.layerGain(msg.bondId, msg.add);
+    if (selectRoute(s) === 'game' && msg.playerId === s.me?.playerId) audio.layerGain(msg.bondId, msg.add);
   });
   net.on('m.field', (msg) => store.patch('match', { field: payload(msg) }));
+  // 「同盟盟约速查」（g.peek）：不带 seat 为整表快照；带 seat 为单席替换（`ops: []` 即清空）
+  net.on('m.peek', (msg) => {
+    const prev = store.get().match.peek || {};
+    if (typeof msg.seat !== 'string') {
+      store.patch('match', { peek: (msg.ops && typeof msg.ops === 'object') ? msg.ops : {} });
+      return;
+    }
+    store.patch('match', { peek: { ...prev, [msg.seat]: Array.isArray(msg.ops) ? msg.ops : [] } });
+  });
   net.on('m.result', (msg) => {
     const res = payload(msg);
     store.patch('match', { result: res });
@@ -354,18 +329,12 @@ function wireNet() {
 
   // Entering (title → lobby) while already online also needs the deep-link join.
   store.subscribe((s, prev) => {
-    // Stop cleanup immediately on either emergency signal; once both clear, give snapshots a fresh normal grace.
-    if (emergencyActive(s) !== emergencyActive(prev)) scheduleRestoreExpiry();
     if (s.session.entered && !prev.session.entered) schedulePendingJoin();
     // in a room (co-op or solo, also a resumed one) a match is near: its data starts downloading
     if (s.room && !prev.room) warmGameData();
     // the match on screen is over (left, closed, kicked, a new session): a rehearsal task of it is dead, and the frame
     // that cancels it may never arrive (a disposed match sends nothing) — the page stops what it is running itself
-    if (selectRoute(prev) === 'game' && selectRoute(s) !== 'game') {
-      rehearsal?.clear();
-      // 断线接管: the seat tabs belong to the match that just ended
-      if (s.me.control?.seats?.length || s.me.control?.active) store.patch('me', { control: { active: null, seats: [] } });
-    }
+    if (selectRoute(prev) === 'game' && selectRoute(s) !== 'game') rehearsal?.clear();
   });
 }
 
@@ -421,15 +390,12 @@ function App() {
     ${error ? html`<${ScreenCrashed} error=${error} reset=${resetError} />` : html`<${Screen} key=${route} />`}
     <${TrustedNotice} />
     <${ConnectionBanner} />
-    <${EmergencyBanner} />
-    <${TakeoverHost} />
     <${ToastHost} />
     <${UiHosts} />
     <${GuideHost} />
-    <${AnnouncementHost} />
-    <${UrgentAnnouncementHost} />
-    <${AssetCacheHost} />
+    <${ReleaseNotesHost} />
     <${LoadoutHost} />
+    <${LobbyPluginHost} />
     <${StatsHost} />
     <${VoteOverOverlays} />
   </div>`;
@@ -497,12 +463,12 @@ async function boot() {
   }));
 
   wireNet();
-  installMatchChat({ net, appStore: store });
-  installLobbyChat({ net, appStore: store });
-  installAnnouncements({ appStore: store, selectRoute, net, restoreGraceMs: RESTORE_GRACE_MS });
-  installUrgentAnnouncements({ net });
-  installAssetCache();
   installStatsRecorder(store); // follows the match on screen, so a 放弃模拟 can be recorded (ui/stats.js)
+  // Register content-set sync before the pref syncs so room.contentReady is always sent before room.loadout / room.diy
+  // when entering a room whose modded/version content set is already ready from lobby preview.
+  installContent({ toast });
+  installContentSet({ toast });
+  installLobbyPlugins({ net, toast });
   // the loadout / 干员持有 / 自选 settings by operator, shown for the data on screen (DESIGN §35.23; a v1 store migrates)
   installSettingsViews();
   installLoadoutSync({ net });
@@ -514,10 +480,6 @@ async function boot() {
   // 名片干员 (PR #643 split 6): the operator on this browser's seat card (room.card, ui/seatArt.js cardStore) — after every
   // welcome, pick and content change, with the engine's retries (the room screen only reads and sets the pick)
   installCardSync({ net });
-  // the room's cosmetic plugins and the player's own over the art manifest (content.js; nothing is fetched without them)
-  installContent({ toast });
-  // a room with gameplay plugins: its content set downloaded, checked and shown (content.js — DESIGN §32.6)
-  installContentSet({ toast });
   // A bot prep's layout rehearsal the server offers this host's browser (DESIGN §14, SP_BOT_REHEARSAL=host on the
   // server): a same-origin module Worker simulates the candidates off the main thread and answers with its pick; a
   // browser that cannot run one answers `error` and the server rehearses itself. Nothing happens while the server
@@ -526,7 +488,7 @@ async function boot() {
   net.attachBrowserHooks();
   // Audio: unlock on first gesture, BGM follows the route / match phase (js/audio.js).
   // a cosmetic plugin's sound that will not load falls back like its art (content.js, DESIGN §32 P1a)
-  installAudio({ getManifest: () => data.get('assets'), subscribe: store.subscribe, getState: store.get, selectRoute, settings: settingsStore.get(),
+  installAudio({ getManifest: () => data.get('assets'), subscribe: store.subscribe, getState: store.get, selectRoute, seasonOf: musicSeason, settings: settingsStore.get(),
     onFailed: (url) => cosmetics.fail(url) });
   // …and the music follows the art: the screen's track again when the cosmetic layers change its URLs
   cosmetics.subscribe(() => audio.refreshBgm());
@@ -553,7 +515,17 @@ async function boot() {
     splash.classList.add('is-done');
     setTimeout(() => splash.remove(), 300);
   }
-  globalThis.__SP__ = { store, net, data, version: 1 };
+  // the start-up version's entry animation before the title screen (ui/entryFilm.js): 盟约's film, or for a 规程 start
+  // (versions.js startupVersion) 规程's own opening (ui/regulationFilm.js); never over a restored match. `entryFilm`
+  // settles once the film has decided: its overlay is up by then, or none comes this page load (the browser tests get
+  // past it before their first click: test/e2e/client.mjs passEntryFilm)
+  const entryFilm = import('./ui/entryFilm.js')
+    .then((m) => m.playEntryFilm({
+      skip: () => selectRoute(store.get()) === 'game',
+      regulation: () => seasonOf(startupVersion(store.get())) === REGULATION_SEASON,
+    }))
+    .catch((err) => console.warn('[app] entry film unavailable', err));
+  globalThis.__SP__ = { store, net, data, entryFilm, version: 1 };
   // A page keeps the modules it imported at load time for its whole lifetime, so a deploy cannot reach an open tab
   // (ui/buildGuard.js): watch `/healthz.build`. Outside a match the page reloads itself; during a match the guard says
   // so instead (the connection banner offers 刷新页面) and reloads once the match — settlement screen included — is over,

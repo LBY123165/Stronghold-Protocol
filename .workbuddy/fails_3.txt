@@ -1,0 +1,53 @@
+--dry-run writes nothing; --json is stable and has no home path
+CLI environment-selected persistent storage and explicitly selected storage use the same format
+CLI honors offline, source and refresh options and keeps --json stdout parseable
+CLI publish/list/pin/unpin persist across independent processes with clean UTF-8 output
+CLI requires explicit Markdown input, rejects unknown/repeated arguments and never invents a publication
+Forge import: theme-only, variables beside a panel, and notices
+P9: dropped records map distinct chess/item ids to art keys, while retained targets stay usable
+SIGTERM-catching setup hits the probe's SIGKILL ceiling, returns no set and leaves no child
+a pack that drops whole gameplay records says so, and a cosmetic aimed only at those records has nothing to apply to
+a packaged import fetches six tables once, derives both forms, then reuses cached bytes
+a prep DSL spec rewrites round-1 income inside the match host; a set with no dsl does not
+a rename failure rolls back only destinations this attempt created
+a second import into the same folder is refused and leaves the first folder as it was
+actual wildcard bind rechecks trusted and shutdown reaps the service
+actual wildcard bind rechecks trusted-force and shutdown reaps the service
+an operator-level illustration lands on chars[<charId>].illust (and needs assets.override when the operator exists here)
+boss music and ui sounds become a cosmetic overlay; an unknown sound bucket is named and left out
+built-in fetch tunnels through HTTP_PROXY only when NODE_USE_ENV_PROXY was set at startup
+concurrent imports fetch each missing table once
+failed optional table downloads retain the required-table derivation and name the fallback
+fetch-assets --help restarts once when HTTP(S)_PROXY is set, and a second restart is refused
+files: confined to plugins/<id>/ — ids, paths, links, types, sizes; a write is atomic
+generated manifest data/assets.json
+health JSON has a UTF-8 byte limit in both the API and parent IPC receiver
+malicious zip and directory input is refused and a script in the pack is not executed
+match hosts (P1c): a content set's matches in a match host of its own
+match hosts in rooms (P1c): verification, the watchdog, crashes
+mixed pack: cosmetic, content, ui and lang; refused pieces named with their reasons
+native and mixed sets require consent; mode changes identity; source responses must match descriptor bytes
+numbers pack: bond patch, operator and enemy, content set with no problems, kit script not run
+one outfit per skin: an id that is a skin key becomes that operator's own skins variant; no usable id collapses onto the operator
+operator discovery reuses W5 references, excludes the shipped roster, and never loads scripts/links
+present tables are reused, refresh replaces only after validation, offline overrides refresh
+preview and dry-run leave Object.prototype unchanged on success and on a poisoned pack
+probe cache covers successes and failures but separates locks, descriptors and normalized settings
+production SDK budget in SES disables one plugin, keeps other effects and live engine objects
+raw GitHub failure falls back to jsDelivr and shares the chosen MirrorPolicy
+sandbox catalogue, constrained preflight, no pin/public gate, real room needs no consent
+sandbox script notice add/edit/remove keeps content identity and raw lock verification
+skin pack: cosmetic overlay, check --strict, pack, visual set with no problems
+studio preview/import use the CLI download path and offline flag without opening a port
+the CLI lists hits and fails only with --strict
+the asset index
+the studio over HTTP
+this repo: only the Node data loader crosses the sim boundary
+trial child: vanilla and plugin repeated bit for bit, real frames, changed damage, unsaved draft and bad plugin refusal
+trial presets: wave, duel, and golden use engine events; invalid scenario refuses
+trusted activation error kills a SIGTERM-catching child and waits for exit
+trusted activation timeout kills a SIGTERM-catching child and waits for exit
+trusted close kills a SIGTERM-catching child and waits for exit
+trusted personal theme values never enter gameplay descriptors or room-facing hashes
+trusted route timeout kills a SIGTERM-catching child and waits for exit
+trusted script notice add/edit/remove keeps content identity and raw lock verification

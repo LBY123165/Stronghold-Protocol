@@ -1,0 +1,24 @@
+import puppeteer from 'puppeteer-core';
+const EDGE='C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+const b=await puppeteer.launch({executablePath:EDGE,headless:true,args:['--no-sandbox','--mute-audio']});
+const p=(await b.pages())[0]||await b.newPage();
+await p.setViewport({width:1920,height:1080});
+await p.evaluateOnNewDocument(()=>{globalThis.__SP_ENTRY_FILM__='off';localStorage.setItem('sp.pref.release-seen.0.4.0','1');});
+await p.goto('http://127.0.0.1:8123/',{waitUntil:'domcontentloaded'});
+await p.waitForFunction(()=>!!globalThis.__SP__&&!!document.querySelector('.screen'),{timeout:40000});
+await new Promise(r=>setTimeout(r,2500));
+const setter = async (i, v) => p.evaluate((i, v) => {
+  const el = document.querySelectorAll('.title-login input')[i];
+  el.focus();
+  const proto = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}, i, v);
+await setter(0, 'LBY123165');
+await setter(1, 'testpass123');
+await new Promise(r=>setTimeout(r,400));
+console.log(await p.evaluate(()=>[...document.querySelectorAll('.title-login button')].slice(0,2).map(x=>({t:x.textContent.trim(),d:x.disabled}))));
+await p.evaluate(()=>[...document.querySelectorAll('.title-login button')].find(x=>x.textContent.trim()==='登录')?.click());
+await new Promise(r=>setTimeout(r,3500));
+console.log('lobby?', await p.evaluate(()=>!!document.querySelector('.lobby-screen')), await p.evaluate(()=>document.querySelector('.title-auth-error')?.textContent||''));
+await b.close();

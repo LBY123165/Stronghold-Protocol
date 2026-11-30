@@ -3,7 +3,7 @@
 // balancing summary: LP over time, shop level, deployed units, kills/leaks, 联防, Final Assault outcome.
 //
 // Usage:
-//   node tools/matchrun.mjs [--mode solo|coop] [--difficulty FUNNY|NORMAL|HARD|ABYSS|ALL] [--players 1..20] [--seed 1]
+//   node tools/matchrun.mjs [--mode solo|coop] [--difficulty FUNNY|NORMAL|HARD|ABYSS|ALL] [--players 1..4] [--seed 1]
 //                           [--seeds N] [--lp N] [--humans N] [--content full|generic|none] [--check] [--errors]
 //                           [--odds] [--json] [--quiet] [--rehearsal N] [--bot ID]
 //   --players   co-op seats (default 2; solo is always 1)
@@ -16,7 +16,8 @@
 //   --content   sim content mode (default full)
 //   --rehearsal N  layouts each bot rehearses per prep with the real sim (default: the Match default, 3; 0 = off,
 //               faster sweeps with the heuristic placement only)
-//   --bot ID    registered strategy ID (docs/BOT_STRATEGIES.md); default legacy (SP_BOT_STRATEGY is not read)
+//   --bot ID    registered strategy ID (docs/BOT_STRATEGIES.md); default legacy (SP_BOT_STRATEGY and
+//               SP_BOT_STRATEGY_SEATS are not read)
 //   --check     audit every match: engine invariants at every phase change + rule checks (server/match/audit.js:
 //               income, upgrade price, freeze, shop odds/bans, temp overflow lifetime (no piece outlives the prep it is
 //               due at), drafts, 联防 helpers, settle LP, final assault pairing/pool, hidden core, titles, deadlines).
@@ -38,7 +39,7 @@ import { VirtualScheduler } from '../server/match/scheduler.js';
 import { attachAudit } from '../server/match/audit.js';
 import { Battle } from '../server/sim/Battle.js';
 import { getData } from '../server/data.js';
-import { layerGainRoom, MAX_SEATS } from '../shared/constants.js';
+import { layerGainRoom } from '../shared/constants.js';
 
 const argv = process.argv.slice(2);
 const opt = {};
@@ -58,7 +59,7 @@ const DIFFS = ['FUNNY', 'NORMAL', 'HARD', 'ABYSS'];
 const mode = opt.mode === 'solo' ? 'solo' : 'coop';
 const diffArg = String(opt.difficulty || 'NORMAL').toUpperCase();
 const difficulties = diffArg === 'ALL' ? DIFFS : [DIFFS.includes(diffArg) ? diffArg : 'NORMAL'];
-const players = mode === 'solo' ? 1 : Math.max(1, Math.min(MAX_SEATS, Number(opt.players) || 2));
+const players = mode === 'solo' ? 1 : Math.max(1, Math.min(4, Number(opt.players) || 2));
 const humans = mode === 'solo' ? (opt.humans != null ? 1 : 0) : Math.max(0, Math.min(players, Number(opt.humans) || 0));
 const seed0 = Number(opt.seed) || 1;
 const seeds = Math.max(1, Number(opt.seeds) || 1);
@@ -119,7 +120,7 @@ async function runOne(seed, difficulty) {
     roomCode: 'RUN', mode, difficulty, seats, seed, data, log, scheduler: sched,
     battleContent: opt.content || 'full',
     botRehearsal: rehearsal,
-    botStrategy: opt.bot || 'legacy',
+    botStrategy: opt.bot || 'legacy', botStrategySeats: {},
     BattleClass: opt.errors && canCount ? CountingBattle : undefined,
     send: () => { frames++; return true; }, broadcast: () => {}, onEnd: (s) => { summary = s; },
   });

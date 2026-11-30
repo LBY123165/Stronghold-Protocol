@@ -1,0 +1,153 @@
+/* ==========================================================================================
+   screens/game-shop-canvas.css — Flagship In-Game WebGL Shop Host & Card Mark Overlay
+   ========================================================================================== */
+
+.gm__hud > .shop-webgl.shop-webgl--game {
+  position: absolute;
+  left: var(--sa-l, 0px);
+  right: var(--sa-r, 0px);
+  bottom: calc(.04rem - var(--sa-b, 0px));
+  pointer-events: none;
+  animation: shop-up var(--t-slow) var(--ease-out);
+}
+
+.shop-webgl--game .shop-webgl__stage {
+  position: relative;
+  margin: 0 auto;
+}
+
+.shop-webgl--game .shop-webgl__canvas {
+  display: block;
+}
+
+.shop-webgl--game .shop-webgl__hotspots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.shop-webgl--game .shop-webgl__hit,
+.shop-webgl--game .shop-webgl__slot {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+  color: transparent;
+}
+
+.shop-webgl--game .shop-webgl__hit:focus-visible {
+  outline: 2px solid var(--mint-400);
+  outline-offset: -2px;
+}
+.shop-webgl--game .shop-webgl__slot:focus-visible {
+  outline: 2px solid var(--mint-400);
+  outline-offset: -2px;
+}
+
+.shop-webgl--game .shop-webgl__hit[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.gm.is-deploy-partial .gm__hud > .shop-webgl.shop-webgl--game {
+  transform: scale(.7);
+  animation: none;
+}
+
+.shop-webgl--game .shop-webgl__slot .shop-marks {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  color: #fff;
+}
+
+.shop-webgl--game .shop-mark {
+  position: absolute;
+  box-sizing: border-box;
+  white-space: nowrap;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.shop-webgl--game .shop-mark--standin,
+.shop-webgl--game .shop-mark--diy {
+  left: 34.6%;
+  top: 4.59%;
+  display: inline-block;
+  height: 7.37%;
+  max-width: calc(var(--card-w, 100px) * .6);
+  padding: 0 calc(var(--card-h, 100px) * .0195);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: calc(var(--card-h, 100px) * .0522);
+  line-height: calc(var(--card-h, 100px) * .0737);
+  letter-spacing: .08em;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .68);
+}
+
+.shop-webgl--game .shop-mark--standin { background: var(--ice); color: var(--ice-900); opacity: .92; }
+.shop-webgl--game .shop-mark--diy { background: var(--mint-400); color: var(--text-on-mint); }
+
+.shop-webgl--game .shop-mark--merge {
+  left: 1.75%;
+  top: 25.72%;
+  display: inline-block;
+  height: 6.76%;
+  max-width: calc(var(--card-w, 100px) * .6);
+  padding: 0 calc(var(--card-h, 100px) * .0195);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: calc(var(--card-h, 100px) * .0495);
+  line-height: calc(var(--card-h, 100px) * .0676);
+  letter-spacing: .08em;
+  background: var(--gold);
+  color: #1d1400;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .6);
+}
+
+.shop-webgl--game .shop-mark--pips {
+  left: 1.75%;
+  top: 35.39%;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--card-h, 100px) * .0157);
+  min-width: 23.9%;
+  height: 6.76%;
+  padding: 0 calc(var(--card-h, 100px) * .0157);
+  background: rgba(0, 0, 0, .66);
+}
+
+.shop-webgl--game .shop-mark--pips i {
+  flex: none;
+  width: calc(var(--card-h, 100px) * .0362);
+  height: calc(var(--card-h, 100px) * .0362);
+  border: 1px solid var(--gold);
+  transform: rotate(45deg);
+}
+
+.shop-webgl--game .shop-mark--pips i.on { background: var(--gold); box-shadow: 0 0 4px rgba(255, 202, 26, .6); }
+
+.shop-webgl--game .shop-mark--skill {
+  left: 70.2%;
+  top: 54.47%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20.43%;
+  height: 15.5%;
+  background: #080c0b;
+  border: 1px solid var(--line-3);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .85);
+}
+
+.shop-webgl--game .shop-mark--skill img { width: 100%; height: 100%; object-fit: cover; }
+.shop-webgl--game .shop-mark--skill b {
+  font-family: var(--font-display);
+  font-size: calc(var(--card-h, 100px) * .0676);
+  color: var(--mint-400);
+}
+
+.shop-webgl--game .shop-mark--skill.is-custom { border-color: var(--mint-400); box-shadow: 0 0 6px rgba(26, 251, 185, .45); }

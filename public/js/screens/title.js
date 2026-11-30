@@ -6,9 +6,15 @@
 // marks this tab as "entered" (so reloads skip the title) and hands the name to net.js, which
 // sends `hello` (now, or as soon as the socket is open). The router then shows the lobby.
 //
-// Backdrop art: if data/assets.json lists a UI backdrop (`ui.titleBackdrop`, or one of the
-// entry/loading illustration names) it is layered under the CSS art; otherwise the screen is
-// pure CSS/SVG (radar, ridgelines, glow), so it never issues a request that can 404.
+// A 规程 start (versions.js startupVersion: a first start, or a lobby set to 规程) wears 规程: with 规程's opening extracted
+// (ui/regulationFilm.js, §37.147) the backdrop is that film's last frame — the season ground, key art, skyline and the
+// official title art, which stands in for our heading (kept for screen readers) — and the login column starts under it;
+// without it, the 规程 lobby's ground under 卫戍协议：规程 and the season emblem.
+//
+// Backdrop art: the night / dusk lobby once those files have loaded (useLobbyArt). Otherwise, if
+// data/assets.json lists a UI backdrop (`ui.titleBackdrop`, or one of the entry/loading illustration
+// names) it is layered under the CSS art; with neither, the screen is pure CSS/SVG (radar,
+// ridgelines, glow). A listed sprite whose file fails does not replace that.
 //
 // The full art, under the login box: 下载完整素材 (ui/assetDownload.js — its dialog downloads from this server) and
 // 导入素材包 (ui/assetImport.js — the player's own folder or zip, no server download) side by side, so an import never
@@ -19,30 +25,32 @@
 // (ui/pluginPanel.js InstalledPlugins, which fetches the catalogue when it opens); nothing on a server without any, which
 // the page never asks for its catalogue — and the title page loads none of the panel's code.
 
+import { ReleaseNotesButton } from '../ui/releaseNotes.js';
 import { ResumeMatchButton } from '../ui/resumeMatch.js';
-import { AssetDownloadButton } from '../ui/assetDownload.js';
-import { AssetImportButton } from '../ui/assetImport.js';
-import { useMemo, useState } from '../../vendor/hooks.module.js';
-import { APP_VERSION, DEV_BUILD } from '../../../shared/constants.js';
+import { ResourceManagerButton } from '../ui/resourceManager.js';
+import { useEffect, useMemo, useState } from '../../vendor/hooks.module.js';
+import { NAME_MAX_LEN, APP_VERSION, DEV_BUILD } from '../../../shared/constants.js';
 import { html, Button, Icon, MicroLabel, TextField, PingPill } from '../ui/components.js';
 import { GuideButton } from '../ui/guide.js';
-import { AnnouncementButton } from '../ui/announcements.js';
 import { openStats } from './stats.js';
 import { toast } from '../ui/toasts.js';
 import { net, identity } from '../net.js';
 import { store, useStore, shallowEqual } from '../store.js';
-import { data, useData } from '../data.js';
+import { data, useData, localAsset } from '../data.js';
 import { FullscreenButton, PwaInstallButton, detectFeatures } from '../ui/device.js';
 import { LangToggle, useLang } from '../ui/lang.js';
 import { t, N_ } from '../../../shared/i18n.js';
 import { scriptOf } from '../../../shared/i18nPacks.js';
-import { GIcon } from '../ui/gameComponents.js';
+import { GIcon, Img } from '../ui/gameComponents.js';
 import { SettingsModal } from '../ui/settings.js';
-import { setSkins } from '../ui/skins.js';
-import { normalizeAccountName } from '../../../shared/account.js';
 import { installedCount } from '../content.js';
 import { NoticesButton } from '../ui/notices.js';
-import { sanitizeName } from '../ui/playerName.js';
+import { sanitizeName, isValidName } from '../ui/playerName.js';
+import { AllianceBackdrop, useLobbyArt } from '../ui/allianceScene.js';
+import { RegulationBackdrop, RegulationStill, useRegulationPack, REGULATION, REGULATION_ART } from '../ui/regulationBackdrop.js';
+import { REGULATION_ENTRY } from '../ui/regulationFilm.js';
+import { seasonOf, startupVersion } from '../versions.js';
+import { uiUrl } from '../ui/assetUrls.js';
 
 export { stripLoneSurrogates, sanitizeName, isValidName } from '../ui/playerName.js';
 
@@ -51,14 +59,13 @@ export { stripLoneSurrogates, sanitizeName, isValidName } from '../ui/playerName
  * @param {string} rawName
  * @returns {boolean} false when the name is invalid
  */
-export function enterSession(rawName, { reconnect = false } = {}) {
+export function enterSession(rawName) {
   const name = sanitizeName(rawName);
   if (!name) return false;
   identity.saveName(name);
   identity.setEntered(true);
   store.set((s) => ({ me: { ...s.me, name }, session: { ...s.session, entered: true } }));
-  if (reconnect) net.reconnectNow(name);
-  else net.setName(name);
+  net.setName(name);
   return true;
 }
 
@@ -136,6 +143,20 @@ export function Emblem() {
   </div>`;
 }
 
+/**
+ * The event's logo in the emblem's brackets, sized as the entry film leaves it (its 1280×720 stage fitted to the
+ * screen: the logo 144 px wide, the brackets 12 × 129 px, 4 px from it), so the film lands on the title screen.
+ */
+function FilmLogo({ src }) {
+  const k = (px) => `min(${(px / 12.8).toFixed(3)}vw,${(px / 7.2).toFixed(3)}vh)`;
+  const br = `width:${k(12)};height:${k(129)}`;
+  return html`<div class="emblem emblem--logo" aria-hidden="true" style=${`gap:${k(4)}`}>
+    <span class="emblem__bracket emblem__bracket--l" style=${br}></span>
+    <${Img} src=${src} class="emblem__logo" style=${`width:${k(144)};height:auto`} fallback=${html`<${Emblem} />`} />
+    <span class="emblem__bracket emblem__bracket--r" style=${br}></span>
+  </div>`;
+}
+
 function Ridges() {
   return html`<svg class="title-bg__ridges" viewBox="0 0 1920 420" preserveAspectRatio="none" aria-hidden="true">
     <defs>
@@ -169,13 +190,12 @@ export function TitleScreen() {
   const conn = useStore((s) => s.connection, shallowEqual);
   const pendingJoin = useStore((s) => s.ui.pendingJoin);
   useLang(); // re-render on a language switch
-  const remembered = useMemo(() => identity.loadRemembered(), []);
-  const [name, setName] = useState(() => store.get().me.name || remembered?.username || identity.loadName() || '');
-  const [password, setPassword] = useState(() => remembered?.password || '');
-  const [remember, setRemember] = useState(() => !!remembered);
-  const [registering, setRegistering] = useState(false);
-  const [authBusy, setAuthBusy] = useState(false);
-  const [authError, setAuthError] = useState('');
+  const currentName = useStore((s) => s.me.name);
+  const [name, setName] = useState(() => currentName || identity.loadName() || '');
+  // An import may restore the current name while this screen remains behind the stats overlay.
+  useEffect(() => {
+    if (currentName) setName((draft) => draft || currentName);
+  }, [currentName]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // the list of the server's plugins once loaded (ui/pluginPanel.js — a component in state: set through an updater)
   const [Installed, setInstalled] = useState(null);
@@ -186,6 +206,21 @@ export function TitleScreen() {
   const assetsSettled = useData('assets');
   const assets = data.get('assets');
   const backdrop = findUiAsset(assets, BACKDROP_KEYS);
+  // the event's night / dusk lobby (ui/allianceScene.js) behind the title, the scene the entry film ends on, and its
+  // logo at the size the film leaves it; the old art above / the dot emblem until those sprites have loaded
+  // the start-up version's look (versions.js startupVersion: the stored lobby version, else 规程): 规程's season ground,
+  // or the event's night / dusk lobby of a 盟约 start
+  const regStart = useStore((s) => seasonOf(startupVersion(s)) === REGULATION);
+  // 规程's opening (ui/regulationFilm.js): its last frame is this screen's ground and title art (RegulationStill);
+  // undefined while it loads, null without the extracted group (the lobby's drawn ground and our own title then). The
+  // still's layout from the first drawing when the local manifest lists the group, so the column does not jump
+  useData('local');
+  const regPack = useRegulationPack(regStart);
+  const regStill = regStart && (regPack ? true : regPack === undefined && !!localAsset(REGULATION_ENTRY, 'prefabs.json'));
+  const regLogo = regStart && !regStill ? localAsset(REGULATION_ART, 'entry_anim_season_logo') : null;
+  const allianceArt = useLobbyArt();
+  const alliance = !regStart && allianceArt;
+  const logo = uiUrl(assets, 'entry/season_logo');
   const ridges = findUiAsset(assets, RIDGE_KEYS);
   // Track load/fail per URL (not as booleans reset in effects: an image can load before an effect runs).
   const [bgLoadedUrl, setBgLoadedUrl] = useState(null);
@@ -197,32 +232,10 @@ export function TitleScreen() {
   // CSS ridgelines only when there is no ridge art (avoids a swap flash when the art arrives).
   const cssRidges = assetsSettled && (!ridges || ridgesFailed);
 
-  const valid = !!normalizeAccountName(name) && password.length >= 8 && password.length <= 128;
-  const start = async () => {
-    if (!valid || authBusy) { if (!valid) toast(t('用户名需为 3 至 24 个字符，且至少含一个字母或数字；密码至少 8 位'), 'warn'); return; }
-    setAuthBusy(true); setAuthError('');
-    try {
-      const response = await fetch(`/api/account/${registering ? 'register' : 'login'}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: normalizeAccountName(name), password }),
-      });
-      const result = await response.json();
-      if (!response.ok) {
-        const text = result.error === 'NAME_TAKEN' ? t('用户名已被注册')
-          : result.error === 'BAD_CREDENTIALS' ? t('用户名或密码错误')
-            : result.error === 'RATE_LIMITED' ? t('登录尝试过多，请 5 分钟后重试')
-            : result.error === 'INVALID_INPUT' ? t('用户名或密码格式不正确') : t('账号服务暂不可用');
-        setAuthError(text); return;
-      }
-      identity.setAccountToken(result.token);
-      setSkins(result.skins || {});
-      if (remember) identity.saveRemembered(result.username, password);
-      else identity.clearRemembered();
-      setPassword('');
-      enterSession(result.username, { reconnect: true });
-    } catch {
-      setAuthError(t('无法连接账号服务，请检查服务器连接'));
-    } finally { setAuthBusy(false); }
+  const valid = isValidName(name);
+  const start = () => {
+    if (!valid) { toast(t('请输入博士代号'), 'warn'); return; }
+    enterSession(name);
   };
 
   const online = conn.status === 'online' || conn.status === 'connected';
@@ -233,15 +246,19 @@ export function TitleScreen() {
   // a title in an alphabetic script (English, French …) is the big one in the display face and the wordmark above it
   // hides; a CJK / kana / Hangul title keeps the Chinese layout (shared/i18nPacks.js scriptOf — a pack needs no flag)
   const alphabetic = scriptOf(t('卫戍协议')) === 'alphabetic';
-  return html`<div class="screen title-screen">
-    <div class=${`title-bg${bgLoaded ? ' has-art' : ''}${ridgesLoaded ? ' has-ridges' : ''}`} aria-hidden="true">
-      ${backdrop ? html`<img class="title-bg__art" src=${backdrop} alt="" draggable=${false}
+  return html`<div class=${`screen title-screen${regStill ? ' is-reg-still' : ''}`}>
+    <div class=${`title-bg${bgLoaded || alliance || regStart ? ' has-art' : ''}${alliance ? ' has-alliance' : ''}${regStart ? ' has-reg' : ''}${ridgesLoaded ? ' has-ridges' : ''}`} aria-hidden="true">
+      ${regStart ? html`<div class="title-reg" data-season=${REGULATION}>
+        ${regStill ? html`<${RegulationStill} pack=${regPack} />` : regPack === null ? html`<${RegulationBackdrop} />` : null}
+      </div>` : null}
+      ${alliance ? html`<${AllianceBackdrop} />` : null}
+      ${backdrop && !alliance && !regStart ? html`<img class="title-bg__art" src=${backdrop} alt="" draggable=${false}
         onLoad=${() => setBgLoadedUrl(backdrop)} />` : null}
       <div class="title-bg__glow"></div>
       <div class="title-bg__radar"><div class="title-bg__sweep"></div></div>
       <div class="title-bg__target"></div>
-      ${cssRidges ? html`<${Ridges} />` : null}
-      ${ridges && !ridgesFailed ? html`<div class="title-bg__ridge-art" style=${`background-image:url("${ridges}")`}>
+      ${cssRidges && !alliance && !regStart ? html`<${Ridges} />` : null}
+      ${ridges && !ridgesFailed && !alliance && !regStart ? html`<div class="title-bg__ridge-art" style=${`background-image:url("${ridges}")`}>
         <img src=${ridges} alt="" hidden onLoad=${() => setRidgesLoadedUrl(ridges)} onError=${() => setRidgesFailedUrl(ridges)} />
       </div>` : null}
       <div class="title-bg__haze"></div>
@@ -266,13 +283,14 @@ export function TitleScreen() {
       </div>
     </div>
 
-    <main class="title-main">
-      <${Emblem} />
-      ${alphabetic ? null : html`<div class="title-en">
+    ${regStill ? html`<i class="title-reg-gap" aria-hidden="true"></i>` : null}
+    <main class=${`title-main${regStill ? ' title-main--reg' : ''}`}>
+      ${regStill ? null : regStart ? (regLogo ? html`<${FilmLogo} src=${regLogo} />` : html`<${Emblem} />`) : logo ? html`<${FilmLogo} src=${logo} />` : html`<${Emblem} />`}
+      ${alphabetic || regStill ? null : html`<div class="title-en">
         <span class="title-en__a">STRONGHOLD PROTOCOL</span>
-        <span class="title-en__b">ALLIANCE</span>
+        <span class="title-en__b">${regStart ? 'REGULATION' : 'ALLIANCE'}</span>
       </div>`}
-      <h1 class=${`title-cn${alphabetic ? ' title-cn--latin' : ''}`}>${t('卫戍协议')}<span class="title-cn__colon">${alphabetic ? ': ' : '：'}</span><em>${t('盟约')}</em></h1>
+      <h1 class=${`title-cn${alphabetic ? ' title-cn--latin' : ''}${regStill ? ' sr-only' : ''}`}>${t('卫戍协议')}<span class="title-cn__colon">${alphabetic ? ': ' : '：'}</span><em>${regStart ? t('规程') : t('盟约')}</em></h1>
       <p class="title-tag">${t('调配资金与干员，与同伴协同布防，抵御多波次进攻，直至击败敌方领袖。')}</p>
 
       <div class="title-login">
@@ -280,36 +298,22 @@ export function TitleScreen() {
           <${Icon} name="key" />
           <span>${t('收到同盟邀请')}</span><b class="num">${pendingJoin}</b><span class="t-lo">${t('· 输入代号后将自动加入')}</span>
         </div>` : null}
-        <${TextField} label=${t('用户名')} micro="ACCOUNT" size="lg" icon="user" value=${name} maxLength=${48}
-          placeholder=${t('3 至 24 个字符，至少含一个字母或数字')} autoFocus=${!touchUi}
-          onInput=${(v) => setName(v.trim())} onEnter=${start} name="username" autoComplete="username" />
-        <${TextField} label=${t('密码')} micro="PASSWORD" size="lg" icon="key" value=${password} maxLength=${128} type="password"
-          placeholder=${registering ? t('至少 8 位') : t('输入密码')} onInput=${setPassword} onEnter=${start}
-          name="password" autoComplete=${registering ? 'new-password' : 'current-password'} />
-        <label class="title-remember">
-          <input type="checkbox" checked=${remember}
-            onChange=${(e) => { const on = e.currentTarget.checked; setRemember(on); if (!on) identity.clearRemembered(); }} />
-          <span>${t('记住密码')}</span>
-        </label>
-        ${authError ? html`<div class="title-auth-error" role="alert">${authError}</div>` : null}
-        <${Button} variant="primary" size="xl" block=${true} iconRight="chevrons" disabled=${!valid || authBusy} loading=${authBusy} onClick=${start}>${registering ? t('注册并登录') : t('登录')}<//>
-        <button type="button" class="title-auth-toggle" onClick=${() => { setRegistering(!registering); setAuthError(''); }}>
-          ${registering ? t('已有账号？登录') : t('还没有账号？注册')}
-        </button>
+        <${TextField} label=${t('博士代号')} micro="CALLSIGN" size="lg" icon="user" value=${name} maxLength=${NAME_MAX_LEN}
+          placeholder=${t('输入你的代号（最多 {NAME_MAX_LEN} 字）', { NAME_MAX_LEN })} autoFocus=${!touchUi}
+          onInput=${setName} onEnter=${start} />
+        <${Button} variant="primary" size="xl" block=${true} iconRight="chevrons" disabled=${!valid} onClick=${start}>${t('开始')}<//>
         <div class="title-conn">
-          <span class="title-conn__status"><span class=${`status-dot ${dotClass}`}></span>
-            <span>${STATUS_TEXT[conn.status] ? t(STATUS_TEXT[conn.status]) : conn.status}</span></span>
+          <span class=${`status-dot ${dotClass}`}></span>
+          <span>${STATUS_TEXT[conn.status] ? t(STATUS_TEXT[conn.status]) : conn.status}</span>
           ${conn.status === 'online' ? html`<${PingPill} ms=${conn.ping} />` : null}
           <${GuideButton} class="title-guide" label=${t('玩法说明')} />
-          <${AnnouncementButton} class="title-announcements" />
           <button type="button" class="title-settings fsbtn tapx" aria-label=${t('设置')} title=${t('设置')}
             onClick=${() => setSettingsOpen(true)}><${GIcon} name="gear" /></button>
           <${FullscreenButton} class="title-fs" />
         </div>
       </div>
       <div class="title-assets">
-        <${AssetDownloadButton} />
-        <${AssetImportButton} />
+        <${ResourceManagerButton} />
       </div>
     </main>
 
@@ -324,6 +328,7 @@ export function TitleScreen() {
         <${Icon} name="info" />${t('本服务器安装了 {n} 个插件', { n: installed })}</button>` : null}
       <span>${t('非官方同人复刻 · 游戏素材版权归 上海鹰角网络 / Yostar 所有')}</span>
       <span class="title-foot__meta">
+        <${ReleaseNotesButton} />
         <a class="title-repo" href="https://github.com/sganggs/Stronghold-Protocol" target="_blank" rel="noopener noreferrer">${t('项目仓库')}</a>
         <${MicroLabel}>v${APP_VERSION} · WEB SIMULATION<//>
         ${DEV_BUILD ? html`<span class="title-dev" role="note">${t('开发版 · 不稳定，请勿用于公开服务器')}</span>` : null}

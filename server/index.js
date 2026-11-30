@@ -44,7 +44,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import { getData, loadData } from './data.js';
-import { getBotStrategy } from './match/botStrategies.js';
+import { getBotStrategy, getBotStrategySeats } from './match/botStrategies.js';
 import { noteLlmIgnored, releaseIgnoresExternalAi, validateExternalConfig } from './match/llmGate.js';
 import { ROOT, listenAddress, bindCandidates, serveDirs, makeLogger, parseTrustProxy, assetIndexOptionsFrom, versionsFrom, parseRoomCode } from './http/config.js';
 import { WS_MAX_PAYLOAD, createSessionStack, attachWebSocket } from './http/websocket.js';
@@ -63,26 +63,16 @@ import { t } from '../shared/i18n.js';
 import { createTrustedRuntime } from './plugins/trustedRuntime.js';
 import { trustedHostAllowed } from './plugins/trusted.js';
 import { createStudio } from './studio/index.js';
-import { createAnnouncementStore } from './announcements.js';
-import { createAnnouncementNoticeMonitor } from './announcementNotices.js';
-import { createServerSettings } from './serverSettings.js';
 import { MIME, COMPRESSIBLE, acceptsGzip, pickEncoding, parseRange } from './http/files.js';
 import { BUILD_INPUTS, computeBuildTag, buildTag, resetBuildTag } from './http/buildTag.js';
 import { createRequestHandler } from './http/routes.js';
 import { createTrafficCounter } from './http/traffic.js';
 import { createAssetIndex } from './http/assetIndex.js';
 import { createManifestViews } from './http/assetViews.js';
-import { createAssetCacheHandler } from './http/assetCache.js';
-import { createBandwidthEmergencyController, bandwidthEmergencyOptions } from './bandwidthEmergency.js';
 import { answerClientError } from './http/common.js';
 import { createEventLoopMonitor } from './health/eventLoop.js';
 import { createRoomWorkerPool } from './workers/roomPool.js';
 import { lanUrls, displayHost, isProcessEntry, runMain } from './http/boot.js';
-import { createAdminService, createLogRing, readAdminSecret, withLogRing } from './admin.js';
-import { createAdminHandler } from './http/admin.js';
-import { createAccountStore } from './accounts.js';
-import { createAdminAccountStore } from './adminAccounts.js';
-import { createOneBotConfig, createOneBotClient } from './onebot.js';
 
 // The public API of this module (tests and tools import it from here); the code lives in ./http/.
 export {
@@ -93,13 +83,11 @@ export {
 /**
  * Build and start the HTTP + WebSocket server.
  * @param {{
-   *   port?: number, host?: string, quiet?: boolean, log?: object,
-   *   publicDir?: string, dataDir?: string, sharedDir?: string, packsDir?: string, pluginsDir?: string,
-   *   announcementsDir?: string, serverSettingsDir?: string, accountsFile?: string, adminAccountsFile?: string,
-   *   onebotConfigFile?: string,
+ *   port?: number, host?: string, quiet?: boolean, log?: object,
+ *   publicDir?: string, dataDir?: string, sharedDir?: string, packsDir?: string, pluginsDir?: string,
  *   MatchClass?: Function, seedFn?: () => number,
  *   lobbyGraceMs?: number, reconnectWindowMs?: number, heartbeatMs?: number, helloTimeoutMs?: number,
- *   ratePerSec?: number, rateBurst?: number, maxConnections?: number, maxRooms?: number, compactWire?: boolean, runtimeCache?: boolean,
+ *   ratePerSec?: number, rateBurst?: number, maxConnections?: number, maxRooms?: number,
  *   maxConnectionsPerAddr?: number, maxRoomsPerAddr?: number, maxMatchesPerAddr?: number, resyncMinGapMs?: number,
  *   heavyPerSec?: number, heavyBurst?: number, trustProxy?: 'auto' | boolean, soloReconnectWindowMs?: number,
  *   versionVoteMs?: number, versionRetryMs?: number,
@@ -123,30 +111,24 @@ export {
  *                     versions: ReturnType<typeof createVersionSets>, versionHosts: ReturnType<typeof createMatchHosts> | null,
  *                     traffic: ReturnType<typeof createTrafficCounter>, assetIndex: ReturnType<typeof createAssetIndex> | null,
  *                     views: ReturnType<typeof createManifestViews> | null, studio: ReturnType<typeof createStudio> | null,
- *                     announcements: ReturnType<typeof createAnnouncementStore>,
- *                     serverSettings: ReturnType<typeof createServerSettings>,
- *                     onebot: ReturnType<typeof import('./onebot.js').createOneBotClient>,
- *                     onebotConfig: ReturnType<typeof import('./onebot.js').createOneBotConfig>,
  *                     close: () => Promise<void> }>}
  */
 export async function startServer(opts = {}) {
-  // Validate operator options before starting any session/watch timers.
-  const emergencyOptions = bandwidthEmergencyOptions(opts.bandwidthEmergency === false ? { enabled: false } : opts.bandwidthEmergency || {});
   // A release ignores external-AI settings (one log line) and keeps the built-in bot (§35.66).
   // An unknown strategy id still fails here, before data is loaded or the port is opened.
-  const baseLog = opts.log || makeLogger(!!opts.quiet);
-  // 运维后台 (docs/ADMIN.md): mirror the process log into a bounded ring so the console can show recent lines. A new
-  // logger object wraps it (never the caller's object, which may be a shared singleton). Off unless a secret is set.
-  // `opts.adminSecret` is for tests and embedders; the environment (ADMIN_SECRET / ADMIN_SECRET_FILE) is the normal path.
-  const adminSecret = readAdminSecret(opts.adminSecret ? { ...process.env, ADMIN_SECRET: String(opts.adminSecret), ADMIN_SECRET_FILE: '' } : process.env);
-  const logRing = createLogRing();
-  const log = adminSecret.secret ? withLogRing(baseLog, logRing) : baseLog;
+  const log = opts.log || makeLogger(!!opts.quiet);
   if (releaseIgnoresExternalAi()) noteLlmIgnored(log);
   try {
     const strategy = getBotStrategy(process.env.SP_BOT_STRATEGY);
     if (strategy.id === 'external') validateExternalConfig();
   } catch (cause) {
     throw new Error(`Invalid SP_BOT_STRATEGY: ${cause.message}. Unset SP_BOT_STRATEGY to use the original bot (legacy).`, { cause });
+  }
+  try {
+    const seats = getBotStrategySeats(process.env.SP_BOT_STRATEGY_SEATS);
+    if (Object.values(seats).some((s) => s.id === 'external')) validateExternalConfig();
+  } catch (cause) {
+    throw new Error(`Invalid SP_BOT_STRATEGY_SEATS: ${cause.message}. Unset SP_BOT_STRATEGY_SEATS to use SP_BOT_STRATEGY for every seat.`, { cause });
   }
   const { port, host } = listenAddress(opts);
   const { publicDir, dataDir, sharedDir, packsDir, pluginsDir } = serveDirs(opts);
@@ -162,33 +144,6 @@ export async function startServer(opts = {}) {
   // whenever their folders change
   const scriptMode = process.env.SP_PLUGIN_SCRIPTS;
   const packs = createPluginRegistry({ publicDir, dataDir, packsDir, pluginsDir }, { log, scriptHost:host, scriptMode });
-  // 运维设置 (docs/SERVER_SETTINGS.md): the owner's per-room AI limit and the asset-cache admission, watched for runtime
-  // changes (applySettings below is hoisted; it runs only once the lobby and the asset cache exist)
-  const serverSettings = createServerSettings({ dir: opts.serverSettingsDir, root: ROOT, log,
-    onChange: (next) => applySettings(next) });
-  // 账号 (docs/ACCOUNT.md): registered players, their loadouts and cosmetics synced across devices.
-  // The store belongs in runtime/ (the systemd unit's persistent writable directory), not .cache/ (disposable).
-  const accounts = createAccountStore({
-    file: opts.accountsFile || path.join(ROOT, 'runtime', 'accounts.json'),
-    legacyFile: opts.accountsFile ? null : path.join(ROOT, '.cache', 'accounts.json'),
-    log,
-  });
-  await accounts.ready;
-  // 运维账号 (docs/ADMIN.md): the console's own operator accounts, so several operators work with their own identity
-  // (the announcement catalog records who published). Stored in runtime/ beside the player accounts.
-  const adminAccounts = createAdminAccountStore({
-    file: opts.adminAccountsFile || path.join(ROOT, 'runtime', 'admin-accounts.json'),
-    log,
-  });
-  await adminAccounts.ready;
-  // OneBot 群招募 (docs/ADMIN.md §4.4): the forward-WS client to the server owner's OneBot implementation plus its
-  // persisted configuration (runtime/onebot.json, edited in the 运维后台). Rooms get the 招募 button only while the
-  // config names at least one target group.
-  const onebotConfig = createOneBotConfig({ file: opts.onebotConfigFile || path.join(ROOT, 'runtime', 'onebot.json'), log });
-  await onebotConfig.ready;
-  const onebot = createOneBotClient({ config: onebotConfig, log });
-  // 公告 (docs/ANNOUNCEMENTS.md): the served notices (their live push starts once the network exists)
-  const announcements = createAnnouncementStore({ dir: opts.announcementsDir, root: ROOT, log });
   packs.refresh(true);
   // the content hashes of the art (built in the background once listening) and the manifests served with them
   const indexOptions = assetIndexOptionsFrom(opts, publicDir);
@@ -198,8 +153,10 @@ export async function startServer(opts = {}) {
   const visual = createVisualSets({ registry: packs, log });
   // the server owner's policy (plugins/config.json), the content sets of the gameplay plugins (served at /cs/<cs16>/…),
   // what a room's plugins make of both, and the match hosts a room with gameplay plugins plays in (DESIGN §32.6)
+  const versionCfg = versionsFrom(opts, log);
+  const versions = createVersionSets({ enabled: versionCfg.enabled, defaultId: versionCfg.default, dataDir, vanilla: content, defaultData: data, log });
   const policy = createPluginPolicy({ pluginsDir, log });
-  const contents = createContentSets({ registry: packs, vanillaData: data, log, maxSets: () => policy.get().maxSets });
+  const contents = createContentSets({ registry: packs, vanillaData: data, versions, log, maxSets: () => policy.get().maxSets });
   const roomSets = createRoomSets({ registry: packs, visual, contents, policy });
   // a child process per content set; SP_MATCH_HOST=worker asks for a worker thread instead (match/host/index.js header:
   // an out-of-memory abort in a worker thread ends the whole server)
@@ -207,17 +164,13 @@ export async function startServer(opts = {}) {
   const hosts = createMatchHosts({ contents, log, options: { transport, maxWorkers: Math.max(1, policy.get().maxSets), ...(opts.matchHost || {}) } });
   // the official versions (DESIGN §35.23, M1): which ones (the option, else SP_VERSIONS …), their content, and — only
   // when one beyond 第二期下半 is enabled — the match hosts their rooms play in (counted apart from the plugin hosts)
-  const versionCfg = versionsFrom(opts, log);
-  const versions = createVersionSets({ enabled: versionCfg.enabled, defaultId: versionCfg.default, dataDir, vanilla: content, defaultData: data, log });
   // (the test options of matchHost apply to both pools, but never the version pool's kind or its own SP_MAX_VERSION_HOSTS)
   const versionHosts = versions.nonDefault.length
     ? createMatchHosts({ contents: versions, log, options: { transport, ...(opts.matchHost || {}), kind: 'version', maxWorkers: Math.max(1, versionCfg.maxHosts) } })
     : null;
   log.info(`[versions] enabled: ${versions.ids.map((id) => `${id} (${t(/** @type {any} */ (versionById(id)).label)}${id === versions.defaultId ? ', default' : ''})`).join(', ')}`);
   const simPool = createRoomWorkerPool({ data });
-  const { registry, lobby, network } = createSessionStack({ ...opts, accounts }, { data, log, content, plugins: roomSets, hosts, versions, versionHosts, simPool, onebot });
-  // 公告的实时推送 (docs/ANNOUNCEMENTS.md): only a command submitted to a running server is broadcast (started below)
-  const announcementNotices = createAnnouncementNoticeMonitor({ store: announcements, network, log });
+  const { registry, lobby, network } = createSessionStack(opts, { data, log, content, plugins: roomSets, hosts, versions, versionHosts, simPool });
   // Main-thread event-loop delay sampling (server/health/eventLoop.js): opt-in with SP_LOOP_SAMPLE=1, no worker pool involved, and a
   // LOCAL log line per window (`[loop] p50=… p95=… p99=… max=… cpu=… mem=… rooms=… humans=… phase=…`) — deliberately not
   // part of /healthz. This is what tells an operator whether a stall is the rehearsal / battle slice or something else.
@@ -236,81 +189,21 @@ export async function startServer(opts = {}) {
         phase: [...phases].sort().join('+') || 'idle', rehearsals };
     },
   });
-  const serveStatic = createStaticHandler({ publicDir, dataDir, sharedDir, simDir, packsDir, pluginsDir, packs, content, log, assetIndex, views, visual, contents, versions, runtimeCache: opts.runtimeCache });
+  const serveStatic = createStaticHandler({ publicDir, dataDir, sharedDir, simDir, packsDir, pluginsDir, packs, content, log, assetIndex, views, visual, contents, versions });
   // the plugin studio (DESIGN §32.9): its page and API for this machine and the local network; it watches plugins/ only
   // once it is used (hot reload), and rooms whose host is the author or alone follow a plugin's changes by themselves
   const studio = opts.studio === false ? null : createStudio({ publicDir, pluginsDir, dataDir, registry: packs, lobby, sessions: registry, log, fetch: opts.fetch });
   const trustedRuntime = await createTrustedRuntime({registry:packs,log});
   lobby.trustedRuntime = trustedRuntime;
-  // 离线素材缓存 (docs/ASSET_CACHE.md): a persisted owner limit overrides the programmatic/env fallback. A null setting
-  // means the default unlimited limiter, while keeping tests and embedders' explicit opts usable.
-  const fallbackAssetCacheLimits = opts.assetCacheLimits;
-  const initialAssetCacheLimits = serverSettings.get().assetCacheLimits ?? fallbackAssetCacheLimits ?? undefined;
-  const assetCache = createAssetCacheHandler({ publicDir, dataDir, log, limits: initialAssetCacheLimits, trustProxy: opts.trustProxy,
-    buildCatalog: opts.assetCacheBuildCatalog, requireAssetCache: () => serverSettings.get().requireAssetCache });
-  let warmingAssetSummary = null;
-  function warmAssetSummary() {
-    if (!warmingAssetSummary) warmingAssetSummary = assetCache.summary()
-      .catch((error) => { log.warn('[asset-cache] admission summary unavailable', error.message); })
-      .finally(() => { warmingAssetSummary = null; });
-    return warmingAssetSummary;
-  }
-  function applySettings(next) {
-    lobby.setAiLimit(next.maxAiPerRoom);
-    lobby.setAssetCachePolicy({ required: next.requireAssetCache, getSummary: assetCache.currentSummary });
-    assetCache.setLimits(next.assetCacheLimits ?? fallbackAssetCacheLimits);
-    // Runtime enabling fails closed until a summary is ready; ordinary optional startup stays lazy.
-    if (next.requireAssetCache && !assetCache.currentSummary()) void warmAssetSummary();
-  }
-  applySettings(serverSettings.get());
-  if (serverSettings.get().requireAssetCache) await warmAssetSummary();
   const startedAt = Date.now();
   // The tag is per process (see buildTag): read the browser runtime once, here, not on every /healthz.
   resetBuildTag();
   buildTag(ROOT, { servedVersionDirs: versions.servedDirs() });
 
   const traffic = createTrafficCounter();
-  let requestHandler;
-  // 带宽紧急保护 (docs/SERVER_SETTINGS.md): the owner's protection against a slow downloader freezing every match.
-  // It watches the traffic counters and the cache's own metrics, and cuts new access plus the running matches.
-  const bandwidthEmergency = createBandwidthEmergencyController({
-    ...(opts.bandwidthEmergency || {}), ...emergencyOptions,
-    getMetrics: () => assetCache.metrics(), getCongestion: () => network.congestion(),
-    canResume: () => [...lobby.rooms.values()].every((room) => !room.match || room.activeHumans().some((seat) => seat.connected)),
-    log,
-    onChange: (state) => {
-      if (state.active) {
-        assetCache.trip(state.reason);
-        requestHandler?.abortPublicRequests();
-        // `finish` only means handed to TCP, not delivered. Close ordinary HTTP sockets too,
-        // including finished keep-alive transfers; Node deliberately excludes upgraded WebSockets.
-        server.closeAllConnections?.();
-      } else assetCache.resume();
-      network.setEmergency(state);
-      lobby.setEmergency(state);
-      log.warn(`[bandwidth-emergency] ${state.active ? state.action === 'retry-delayed'
-        ? '现有对局仍未具备恢复条件，继续保护' : '保护开启，下载和新访问已切断，对局冻结'
-        : '尝试恢复访问和对局'} (${state.reason || 'recovery'})`);
-    },
-  });
-  // 运维后台 (docs/ADMIN.md): the console's own API. Off unless a secret is set.
-  const adminService = createAdminService({
-    enabled: !!adminSecret.secret, secret: adminSecret.secret, secretSource: adminSecret.source, problem: adminSecret.problem,
-    lobby, network, registry, bandwidthEmergency, assetCache, serverSettings, announcements, accounts, adminAccounts, onebot,
-    ring: logRing, log, startedAt, build: buildTag,
-  });
-  const admin = createAdminHandler({ admin: adminService, serveStatic, log });
-  requestHandler = createRequestHandler({ serveStatic, csp: process.env.SP_CSP === 'off' ? null : siteCsp(publicDir),
-    announcements, assetCache, admin, accounts, emergency: () => network.emergency,
-    health: { startedAt, network, registry, lobby, content, traffic, assetIndex, views, trusted: trustedRuntime?.health, bandwidthEmergency, versions, versionHosts },
-    log, trustProxy: network.opts.trustProxy, studio, trustedRuntime });
-  const server = http.createServer(requestHandler);
+  const server = http.createServer(createRequestHandler({ serveStatic, csp: process.env.SP_CSP === 'off' ? null : siteCsp(publicDir), health: { startedAt, network, registry, lobby, content, traffic, assetIndex, views, trusted:trustedRuntime?.health, versions, versionHosts }, log, trustProxy: network.opts.trustProxy, studio, trustedRuntime }));
   server.on('clientError', answerClientError);
-  const wss = attachWebSocket(server, { network, log, traffic, extraUpgrade: onebot.upgradeHook });
-  // Prime before accepting connections; only commands submitted to a running server are broadcast.
-  announcementNotices.start();
-  serverSettings.start();
-  onebot.start();
+  const wss = attachWebSocket(server, { network, log, traffic });
 
   // The address actually bound. The default may fall back to IPv4; the returned host and url follow that.
   let boundHost;
@@ -353,11 +246,6 @@ export async function startServer(opts = {}) {
       await trustedRuntime?.close();
     }
   } catch (e) {
-    bandwidthEmergency.close();
-    serverSettings.close();
-    assetCache.close();
-    announcementNotices.close();
-    onebot.close();
     network.close(); // stop heartbeat/sweep timers of the half-built server
     hosts.close();
     versionHosts?.close();
@@ -381,11 +269,6 @@ export async function startServer(opts = {}) {
   async function close() {
     if (closing) return closing;
     closing = (async () => {
-      bandwidthEmergency.close();
-      serverSettings.close();
-      assetCache.close();
-      announcementNotices.close();
-      onebot.close();
       try { lobby.shutdown('shutdown'); } catch (e) { log.error('[shutdown] lobby', e); }
       try { hosts.close(); } catch (e) { log.error('[shutdown] match hosts', e); }
       try { versionHosts?.close(); } catch (e) { log.error('[shutdown] version hosts', e); }
@@ -406,8 +289,7 @@ export async function startServer(opts = {}) {
     return closing;
   }
 
-  return { port: actualPort, host: boundHost, url, server, wss, lobby, network, registry, packs, content, visual, contents, hosts, versions, versionHosts, traffic, assetIndex, views, studio, eventLoop, simPool,
-    announcements, serverSettings, bandwidthEmergency, admin: adminService, onebot, onebotConfig, close };
+  return { port: actualPort, host: boundHost, url, server, wss, lobby, network, registry, packs, content, visual, contents, hosts, versions, versionHosts, traffic, assetIndex, views, studio, eventLoop, simPool, close };
 }
 
 /**

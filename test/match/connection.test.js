@@ -6,7 +6,7 @@ import { Match } from '../../server/match/Match.js';
 import { StubMatch } from '../../server/match/StubMatch.js';
 import { DATA, makeMatch, checkInvariants, give, giveItem, chessOfTier } from './harness.js';
 import { bossPoolHp } from '../../server/match/finalAssault.js';
-import { DELAYS } from '../../server/match/match/common.js';
+import { attachAudit } from '../../server/match/audit.js';
 
 const STATUSES = ['acting', 'ready', 'deciding', 'combat', 'done', 'helping', 'left', 'dead'];
 
@@ -28,22 +28,13 @@ test('public throttling starts at broadcast time even when building the previous
     broadcast: (view) => sent.push(view.serverNow),
     _maybeSendPublic: Match.prototype._maybeSendPublic,
   };
-  // The fork throttles the public frame to 125 ms (a 20-seat room carries a heavier public state), so the opening
-  // frame waits for the first interval instead of going out at once.
-  assert.equal(DELAYS.PUBLIC_THROTTLE, 125, 'the fork throttles the public frame to 125 ms');
   match._maybeSendPublic(false);
-  assert.deepEqual(sent, [], 'the opening frame waits for the first interval');
+  now = 200;
+  match._maybeSendPublic(false);
+  assert.deepEqual(sent, [116], 'the second frame waits for the full interval after the first broadcast');
   now = timers[0].at;
   timers[0].fn();
-  assert.deepEqual(sent, [141], 'the first frame goes out on the interval');
-  // The interval runs from the broadcast, not from the start of the snapshot build: the snapshot took 16 ms to build
-  // and the broadcast stamps the clock when it goes out, so the next frame is due 125 ms after that stamp.
-  now = 141 + 100;
-  match._maybeSendPublic(false);
-  assert.deepEqual(sent, [141], 'the second frame waits for the full interval after the first broadcast');
-  now = timers[timers.length - 1].at;
-  timers[timers.length - 1].fn();
-  assert.deepEqual(sent, [141, 266]);
+  assert.deepEqual(sent, [116, 216]);
 });
 
 test('constructor validation mirrors the stub; start() sends the first m.public and one m.private per human', () => {
@@ -88,6 +79,12 @@ test('m.private shape in PREP matches DESIGN §8.3 (pieces, slots, bonds, effect
     assert.ok(s.kind === 'chess' || s.kind === 'item');
   }
   assert.equal(priv.shop.rewardOffer, null);
+  // The canvas shop's server state (additive, private-only): the round-start roll advanced the sequence once at
+  // this prep, nothing consumed a special refresh, and no charge is waiting (booleans in the view, always present).
+  assert.equal(priv.shop.refreshSeq, 1);
+  assert.equal(priv.shop.specialRefresh, false);
+  assert.equal(priv.shop.specialRefreshArmed, false);
+  assert.equal(priv.shop.bondRefresh, undefined, 'the internal charge queue is not part of the view');
   assert.equal(priv.personalChoice, null);
   assert.equal(priv.deployCap, 8);
   assert.ok(priv.effects.some((e) => e.iconKind === 'band' && e.name));
@@ -128,15 +125,9 @@ test('disconnect: the seat keeps playing; draft turns / prep auto-resolve at dea
   h.m.onDisconnect('p_1');
   assert.equal(m.publicView().players.find((p) => p.playerId === 'p_1').connected, false);
   m.handle('p_0', { t: 'g.infoReady' });
-  // p_1 never confirms: the 25 s deadline moves on; p_1 never picks: its turn runs out and it is assigned a
-  // strategy automatically. The fork drafts manual seats first inside a fixed group (docs/PLAYER_CAPACITY.md:
-  // 「组内手动真人优先」), so the connected seat p_0 picks before the disconnected p_1 times out; p_1 then gets a
-  // strategy no teammate holds (the default 「华法琳」 unless a teammate took it).
+  // p_1 never confirms: the 25 s deadline moves on; p_1 never picks: 12 s turn → 华法琳
   h.drive(() => m.phase === PHASE.PREP && m.round === 1);
-  const p0Band = h.ps('p_0').bandId, p1Band = h.ps('p_1').bandId;
-  assert.ok(p1Band, 'the disconnected seat still holds a strategy');
-  assert.notEqual(p1Band, p0Band, 'the automatic assignment never duplicates a teammate\'s strategy');
-  assert.equal(p1Band, 'band_amiya', 'the default 「华法琳」 went to the seat that drafted first, so p_1 takes the next free one');
+  assert.equal(h.ps('p_1').bandId, 'band_bldsk');
   const sentBefore = h.sent.length;
   // p_0 readies; p_1 is auto-readied at the prep deadline
   m.handle('p_0', { t: 'g.ready', ready: true });
@@ -248,7 +239,8 @@ test('onLeave: quitting counts as elimination (copies back to the pool at once, 
 });
 
 test('onLeave: a quitter has no place in the Final Assault pairing or the boss pool; its draft turns pass on', () => {
-  // band draft: the player on turn leaves → its pick is the default band and the turn moves on
+  // band draft: the player on turn leaves → at once the AI drafts for it like for a seat gone before the draft (Touch
+  // while nobody else holds it, not the default band; §37.65), it keeps its 0 LP and the turn moves on
   const h = makeMatch({ mode: 'coop', difficulty: 'FUNNY', humans: 3, seed: 5, fake: true, script: (b) => (b.kind === 'boss' ? { bossDps: 1e9 } : {}) }).start();
   const m = h.m;
   for (const id of ['p_0', 'p_1', 'p_2']) m.handle(id, { t: 'g.infoReady' });
@@ -256,7 +248,9 @@ test('onLeave: a quitter has no place in the Final Assault pairing or the boss p
   assert.equal(m.phase, PHASE.BAND_DRAFT);
   const first = m.draftTurn();
   m.onLeave(first);
-  assert.equal(m.draft.picks[first], m.gd.bandDraft.timeoutBandId);
+  h.sched.advance(1);
+  assert.equal(m.draft.picks[first], 'band_amedic');
+  assert.equal(h.ps(first).lp, 0);
   assert.notEqual(m.draftTurn(), first);
   h.autoHumans();
   h.drive(() => m.phase === PHASE.PREP && m.round === 14);
@@ -310,6 +304,44 @@ test('onLeave: a quitter has no place in the Final Assault pairing or the boss p
   assert.equal(h3.ended.reason, 'eliminated');
   assert.ok(h3.lastTo('p_1', 'm.result'), 'the spectator gets the result');
   h3.m.dispose();
+});
+
+test('onLeave: a seat gone before the strategy draft keeps 0 LP once its strategy is drafted (m.public, result; §37.65)', () => {
+  /** 2 humans + 2 AI; p_1 leaves during the briefing (its draft turn is then the AI's), p_0 confirms it. */
+  const briefingLeft = () => {
+    const h = makeMatch({ mode: 'coop', difficulty: 'ABYSS', humans: 2, bots: 2, seed: 3 }).start();
+    h.audit = attachAudit(h.m);
+    h.m.onLeave('p_1');
+    assert.equal(h.ps('p_1').lp, 0, 'it left with 0');
+    h.m.handle('p_0', { t: 'g.infoReady' });
+    h.runToPhase(PHASE.BAND_DRAFT);
+    return h;
+  };
+  const startLps = (h) => {
+    for (const ps of h.m.order) if (ps.alive) assert.equal(ps.lp, h.m.gd.startLp(ps.bandId), `${ps.playerId} starts with its strategy's LP`);
+    // the battle check's audit takes the departed seat's 0 (audit.js enterBattleCheck)
+    const lp = h.audit.violations.filter((x) => / LP /.test(x));
+    assert.deepEqual(lp, [], lp.join('\n'));
+  };
+  const h = briefingLeft();
+  const m = h.m;
+  m.handle('p_0', { t: 'g.autoplay', on: true });
+  h.run(() => m.phase !== PHASE.BAND_DRAFT);
+  const gone = h.ps('p_1');
+  assert.ok(gone.bandId && m.draft.picks.p_1 === gone.bandId, 'its strategy was drafted');
+  assert.equal(gone.lp, 0, 'the strategy\'s starting LP is a living seat\'s');
+  assert.equal(m.publicView().players.find((p) => p.playerId === 'p_1').lp, 0);
+  startLps(h);
+  m.finish({ victory: false, reason: 'defeat' });
+  assert.equal(h.ended.players.find((p) => p.playerId === 'p_1').lp, 0, 'the result shows 0 too');
+  m.dispose();
+  // a draft ended by finishBandDraft (every seat still to pick gets a default strategy) leaves it at 0 as well
+  const h2 = briefingLeft();
+  h2.m.finishBandDraft();
+  assert.ok(h2.ps('p_1').bandId);
+  assert.equal(h2.ps('p_1').lp, 0);
+  startLps(h2);
+  h2.m.dispose();
 });
 
 test('dispose stops timers and battles; handle/hooks after dispose are inert', () => {

@@ -7,7 +7,7 @@
 import { PHASE, ERR, SETUP_REROLL_COOLDOWN_MS as REROLL_COOLDOWN_MS } from '../../../shared/constants.js';
 import { createRng, deriveSeed } from '../../sim/rng.js';
 import { setupMatchWaves } from '../waves.js';
-import { drawDisabledBonds, createPoolGroups } from '../pool.js';
+import { drawDisabledBonds, SharedPool } from '../pool.js';
 import { OK, fail } from './common.js';
 
 // One start per seat per cooldown: the vote freezes the INFO_CHECK countdown, so an endless restart loop would stall
@@ -18,7 +18,6 @@ import { OK, fail } from './common.js';
 
 export class MatchSetupVote {
   requestSetupReroll(playerId, revision) {
-    if (this.emergencyFrozen) return fail(ERR.SERVER_EMERGENCY);
     if (this.disposed || this.ended || this.phase !== PHASE.INFO_CHECK) return fail(ERR.WRONG_PHASE);
     const ps = this.players.get(playerId);
     if (!ps || ps.isBot || ps.left || !ps.connected) return fail(ERR.NOT_IN_ROOM);
@@ -60,7 +59,6 @@ export class MatchSetupVote {
   }
 
   cancelSetupReroll(playerId, voteId) {
-    if (this.emergencyFrozen) return fail(ERR.SERVER_EMERGENCY);
     if (this.disposed || this.ended || this.phase !== PHASE.INFO_CHECK || !this.setupVote) return fail(ERR.WRONG_PHASE);
     if (this.setupVote.id !== voteId) return fail(ERR.BAD_TARGET, 'setup vote changed');
     const ps = this.players.get(playerId);
@@ -75,7 +73,7 @@ export class MatchSetupVote {
     this.setupVote = null;
     if (this.phase === PHASE.INFO_CHECK && !this.disposed && !this.ended) {
       if (vote.remainingMs > 0) {
-        this.deadline = this.sched.gameNow() + vote.remainingMs;
+        this.deadline = this.sched.now() + vote.remainingMs;
         this._phaseTimer = this.later(vote.remainingMs, () => {
           this._phaseTimer = null;
           this.enterBandDraft();
@@ -94,33 +92,28 @@ export class MatchSetupVote {
       const setup = setupMatchWaves(this.gd, rng);
       const stage = setup.stageId ? this.gd.stage(setup.stageId) : null;
       const bans = drawDisabledBonds(this.gd, rng);
-      // Keep the opening seat groups and their scaled copies; every player's transactions use playerPools.
-      const poolGroups = createPoolGroups(this.gd, this.order, { banned: bans.banned });
-      if (!poolGroups.length || poolGroups.some((g) => !g.pool.entries.size)) throw new Error('rerolled chess pool is empty');
-      const playerPools = new Map(poolGroups.flatMap((g) => g.playerIds.map((id) => [id, g.pool])));
+      const pool = new SharedPool(this.gd, { banned: bans.banned });
+      if (!pool.entries.size) throw new Error('rerolled chess pool is empty');
       const off = new Set([...bans.drawn, ...bans.staticOff]);
       const stocks = this.order.map((ps) => ps.buildDiyStock(off));
-      prepared = { setup, stage, bans, poolGroups, playerPools, stocks };
+      prepared = { setup, stage, bans, pool, stocks };
     } catch (e) {
       this.reportError('reroll setup', e);
       this.cancelSetupVote();
       return fail(ERR.INTERNAL);
     }
     // All data-dependent work succeeds before any opening or player state changes.
-    const { setup, stage, bans, poolGroups, playerPools, stocks } = prepared;
+    const { setup, stage, bans, pool, stocks } = prepared;
     this.stageId = setup.stageId;
     this.stage = stage;
     this.factions = setup.factions;
     this.bossId = setup.bossId;
     this.hiddenBossId = setup.hiddenBossId;
+    this.bondChoice = bans.choice ?? null;
     this.disabledBonds = bans.drawn;
     this.staticInactiveBonds = bans.staticOff;
     this.bannedChess = bans.banned;
-    this.poolGroups = poolGroups;
-    this.playerPools = playerPools;
-    // The rerolled opening replaces every pool, so the first group's pool is the new one (the setter would also
-    // repoint the seats, but the maps above already carry the rerolled pools).
-    this._pool = poolGroups[0].pool;
+    this.pool = pool;
     this._botPath = null;
     for (const [i, ps] of this.order.entries()) {
       ps.diyStock = stocks[i].stock;

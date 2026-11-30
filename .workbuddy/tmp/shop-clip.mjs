@@ -1,0 +1,12 @@
+import puppeteer from 'puppeteer-core';
+const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+const b = await puppeteer.launch({ executablePath: EDGE, headless: true, args: ['--no-sandbox', '--mute-audio'] });
+const p = (await b.pages())[0];
+await p.setViewport({ width: 1920, height: 1080 });
+await p.goto(process.env.URL, { waitUntil: 'domcontentloaded' });
+await p.waitForSelector('.shopbar', { timeout: 30000 });
+await new Promise((r) => setTimeout(r, 2500));
+const box = await p.evaluate(() => { const b = document.querySelector('.shopbar').getBoundingClientRect(); return { x: Math.max(0, b.x - 10), y: Math.max(0, b.y - 10), width: Math.min(1920 - b.x, b.width + 20), height: Math.min(1080 - b.y + 10, b.height + 20) }; });
+await p.screenshot({ path: `.workbuddy/tmp/shots/${process.env.TAG}.png`, clip: box });
+console.log(process.env.TAG, JSON.stringify(box));
+await b.close();

@@ -1,0 +1,74 @@
+(b) a two-seat co-op 险境 match of 第二期上半 ends
+(c) data bytes that do not hash to the version's cs: 'version-start', the version msgid; another version's match is refused
+(d) a test match's journal from the host log carries its version and replays in that version's process to the same result
+Forge import: theme-only, variables beside a panel, and notices
+Forge keeps custom skill heal 65/80 through import and composition, retaining official and step bounds
+Forge silent phases produce a cosmetic even without media and unknown fields remain skips
+SES child boots the real Match and finishes an all-bot game without engine errors
+SES escape corpus inside Node 22 --permission child; IPC and denied OS operations
+SIGTERM-catching setup hits the probe's SIGKILL ceiling, returns no set and leaves no child
+a hashed prep spec that skipped the builder fails host boot
+a packaged import fetches six tables once, derives both forms, then reuses cached bytes
+a packaged server boots and plays a bot match while ignoring external-AI settings
+a prep DSL spec rewrites round-1 income inside the match host; a set with no dsl does not
+a real match: 歌蕾蒂娅 grants a chess → 「歌蕾蒂娅：获得X」 in Chinese, "Gladiia: obtained …" in English
+a restarted stdio child receives knowledge again before its next plan
+actual wildcard bind rechecks trusted-force and shutdown reaps the service
+add-only FX extraction retains shared metadata and old files while crawling only new units
+advisor stdio: one hello shared by seats, one prep call per round and real IO
+botbench executes direct example stdio IO and reports real per-strategy outcomes
+built-in fetch tunnels through HTTP_PROXY only when NODE_USE_ENV_PROXY was set at startup
+client: the same frames in English — msgid + params, broadcast template + args (player names never translated)
+closing an exited browser releases stderr even when a helper inherited its pipe
+composition resolves registrations in content order and rejects actual computed conflicts
+detail card displays translated custom traits and returns to the official trait on removal
+eval control requires successful evaluation, not just Compartment construction
+failed optional table downloads retain the required-table derivation and name the fallback
+fetch-assets --help restarts once when HTTP(S)_PROXY is set, and a second restart is refused
+files: confined to plugins/<id>/ — ids, paths, links, types, sizes; a write is atomic
+full real-sim bot match: one example stdio seat, legacy peer, offline journal replay
+generated manifest data/assets.json
+hashed module graph, own relative imports and SDK only; isolated compartments and detmath
+health JSON has a UTF-8 byte limit in both the API and parent IPC receiver
+import copies a supported panel, keeps a skeleton for send, and tabs a second copy
+m.ticker frames: broadcast lines carry their args; CUSTOM lines a msgid
+m.toast frames: a string stays { text }; a msg() adds msgid + params beside its Chinese text
+match hosts (P1c): a content set's matches in a match host of its own
+match hosts in rooms (P1c): verification, the watchdog, crashes
+matchrun executes plan example stdio IO and reports real per-strategy outcomes
+native script HTTP routes serve exact descriptor bytes and JavaScript MIME under site CSP
+non-returning script is killed by 2 s watchdog; allocation bomb dies alone at heap cap
+offers reach real Match options, snapshots and g.offer in process host
+parent rejects forged IPC routes and raw traversal requests reach the original handler
+present tables are reused, refresh replaces only after validation, offline overrides refresh
+probe cache covers successes and failures but separates locks, descriptors and normalized settings
+raw HTTP traversal cannot intercept core health or static responses
+real draft success and validation failure clean before sending, and the parent leaves no draft
+room content sets (P1c: gameplay plugins)
+sandbox script notice add/edit/remove keeps content identity and raw lock verification
+sandbox-incompatible code cannot be promoted to trusted by the studio key
+server-sent game texts in English: 机变 cards, the draft name, effect entries and offer labels come from the localized data; a reworded text stays as sent; Chinese unchanged
+skeletons and dropped server, host styles or messages report partial/manual up front
+stdio abort cancels only that request; its late reply is ignored and the child keeps serving
+stdio example is long-lived, multiplexes IDs and terminates on close
+stdio failure, bounded wait and backoff: process.exit(1)
+stdio failure, bounded wait and backoff: process.stdin.on("data",
+stdio failure, bounded wait and backoff: process.stdin.on("data",
+stdio failure, bounded wait and backoff: process.stdin.resume()
+stdio timeout cancels a slow request while the child answers others, and kills a silent child
+studio Forge import
+synthetic new hook imports as a validated content product
+test\\plugins\\forgeImport.test.js
+test\\plugins\\rules.test.js
+test\\plugins\\script-integration.test.js
+test\\plugins\\script-sandbox-integration.test.js
+test\\studio\\gameplay-review.test.js
+test\\studio\\gameplay-templates.test.js
+the actual authoring editor module graph loads with the save/validation UI
+the asset index
+the checks report coded issues — one per problem and warning — whose explanations have every placeholder filled
+trial uses the actual sandbox executor, pinned mode and runtime kit
+trusted activation error kills a SIGTERM-catching child and waits for exit
+trusted activation timeout kills a SIGTERM-catching child and waits for exit
+trusted route timeout kills a SIGTERM-catching child and waits for exit
+trusted script notice add/edit/remove keeps content identity and raw lock verification

@@ -53,23 +53,21 @@ the five hooks, `botStrategies.js` registers legacy/external/ioleta/adaptive/iol
 ## 2. The WebSocket protocol
 
 `shared/protocol.js` is normative: `C2S` holds one validator per client message and `S2C` lists the server messages.
-Business objects remain `{ t, rid?, …fields }`. At the WebSocket boundary, each connection negotiates the reversible position-array protocol independently, retaining original JSON for older peers; standard permessage-deflate compresses either format. Ordinary public updates coalesce at 200 ms (5 Hz); explicit forced syncs remain immediate. The normative layout, enums and restoration CLI are in [WIRE_PROTOCOL.md](WIRE_PROTOCOL.md).
+Every frame is JSON text, `{ t, rid?, …fields }`.
 
 | direction | messages | handled in |
 |---|---|---|
 | client → server | `hello` (name, reconnect token) → `welcome`; `ping` → `pong` | `server/net.js` |
-| | `lobby.watch` (summary / paged directory), `lobby.quickMatch` (capacity preference) | `server/lobbyDiscovery.js` |
 | | `room.*`: create, join, ready, difficulty, AI seats, kick, start, the 干员调配 loadout, 干员持有 ownership, 自选编队 picks, spectating | `server/lobby.js` |
 | | `g.*`: match intents — buy, refresh, freeze, level up, sell, move, equip, Arts, rewards, 机变 choices, ready, emotes, watching, pause … | `server/match/match/intents.js` → `server/match/player/` |
 | | `b.progress`, `b.result`: the battle reports of the authoritative browser | `server/match/match/reports.js` |
 | | `b.rehearsalResult`: the host's choice of AI layout (only with `SP_BOT_REHEARSAL=host`) | `server/match/match/rehearsal.js` |
 | server → client | `room.state`, `room.closed` | `server/lobby.js` |
-| | `lobby.state` (lobby-only counts, at most 50 public room summaries) | `server/lobbyDiscovery.js` |
 | | `m.public` (what every player sees), `m.private` (one player's shop, hand, funds …), `m.field`, `m.toast`, `m.ticker`, `m.emote`, `m.unitStats`, `m.result` | `server/match/match/views.js`, `server/match/player/views.js` |
 | | `b.start` (a BattleSpec), `b.pool` (the shared leader HP), `b.end`; `b.snap` / `b.ev` only in the server-run mode | `server/match/match/clientCombat.js` |
 | | `b.rehearsal`, `b.rehearsalCancel`: ask the host to test AI layouts or stop that task | `server/match/match/rehearsal.js` |
 
-- A request that carries `rid` is answered with `ok`, a requested view (`lobby.state`), or `error` echoing it. `server/net.js` rate-limits each socket,
+- A request that carries `rid` is answered with `ok` or `error` echoing it. `server/net.js` rate-limits each socket,
   validates every message against `C2S` and refuses anything unknown; the handlers never trust the client.
 - Messages meant for people (`m.toast`, `m.ticker`) carry a message id and its parameters, so each client shows them in
   its own language (`shared/i18n.js` `wireMessage`).
@@ -77,6 +75,57 @@ Business objects remain `{ t, rid?, …fields }`. At the WebSocket boundary, eac
   vanilla one for rooms without gameplay plugins — and every BattleSpec repeats it; a room's cosmetic plugins
   (`room.setPlugins`, the host's) are named by the visual hash `vs` beside it (DESIGN §8.4, PLUGINS.md §9).
 - The exact view shapes: DESIGN §8.3 and META §5.
+
+### Optional peer delivery of public state
+
+`server/peerRelay.js` and `public/js/p2p.js` add an **opt-in** WebRTC star for co-op `m.public` broadcasts.
+It is OFF unless the operator sets `SP_P2P=1`, in which case the server sends a signed snapshot once to a connected
+relay browser, which forwards the exact bytes over reliable, ordered data channels. All game intents, battle reports,
+private or recipient-specific views, pool updates and events continue over WebSocket. The existing client-side simulation
+and server validation are unchanged. This reduces repeated public-state egress; it does not offload additional combat CPU or
+asset downloads. The real-time pool stream (`b.pool`) stays on WebSocket; the `bossHp` snapshot inside `m.public` follows
+public-state delivery. Asset caching, WebSocket compression and optional host-side AI rehearsal remain independent;
+signing adds CPU work, and actual bandwidth savings depend on snapshot size and compression as well as the number of
+ready receivers — and on the fact that any snapshot the receivers do not confirm still comes back over WebSocket within
+the watchdog window.
+
+- Clients with WebRTC and WebCrypto opt in with `p2p.enable { enabled }` after welcome. The server supplies
+  `p2p.config { enabled, epoch, relayId, peers, publicKey, iceServers, leaseMs }` over the authenticated WebSocket —
+  and answers `enabled: false` while `SP_P2P` is unset, so an opt-in alone never switches the route on.
+  A disabled config contains only `enabled: false`. Solo rooms and unsupported clients keep their existing transport.
+- `p2p.signal { epoch, to, description? / candidate? }` contains exactly one bounded SDP description or ICE candidate.
+  The server authenticates the sender, restricts signalling to current room members and relay edges, applies both
+  network and signalling limits, and forwards with the server-selected `from`. No peer payload is a game command.
+- `p2p.frame { epoch, seq, payload, signature }` wraps the original JSON `m.public` string. The ECDSA P-256 / SHA-256
+  signature uses 64-byte IEEE P1363 encoding, Base64 encoded, over UTF-8 `JSON.stringify([epoch, seq, payload])`.
+  The browser verifies it with the public JWK supplied by WebSocket, then accepts only `m.public` without a request ID.
+  Epoch and increasing sequence checks reject replays. Every public snapshot, including direct WebSocket resyncs,
+  also carries the server-issued room `deliveryEpoch` and `deliverySeq`: one order across both transports prevents
+  delayed snapshots from overwriting newer state, even with identical timestamps. Peer deliveries cannot resolve
+  WebSocket requests or keep a dead WebSocket alive.
+- Capabilities bind to the actual WebSocket. Membership, connection or match changes replace the room epoch and
+  clear readiness. Clients pulse `p2p.ready { epoch, ready, seq }` once per second; readiness expires after 3 seconds.
+  `seq` is the watermark of the snapshot the client APPLIED (or that the state it holds supersedes) — never the last one
+  it merely received. The server retains only the latest pending snapshot per receiver. Its 2.5-second watchdog
+  is armed once and is neither postponed by a newer snapshot nor cancelled by an acknowledgement: a self-reported
+  sequence is a hint, not proof. On timeout the server re-sends the latest signed frame over the receiver's own
+  WebSocket, and — only when that receiver confirmed nothing since the snapshot was armed — marks it `fallback`,
+  disables the route and closes that receiver's peer link. A channel close also immediately reports `ready: false`.
+- Peer delivery coexists with the negotiated state-delta transport (`server/stateTransport.js`,
+  `shared/stateDelta.js`): a member the peer route does not serve keeps getting `m.state` frames over its own
+  WebSocket, and its per-connection baseline is never advanced by traffic it did not receive, so the two
+  transports share one delivery order instead of two.
+- Frames of 60 KiB or more keep the original WebSocket path. Channel buffers, verification queues, SDP and ICE
+  candidates are bounded. Trusted WebSocket snapshots bypass the peer verification queue. The lobby still returns
+  the original encoded broadcast for match replay bookkeeping.
+
+Peer delivery is off by default: `SP_P2P=1` (or `true`) turns it on, anything else keeps the server's own
+fanout. `SP_P2P_ICE_SERVERS` accepts a JSON array of STUN/TURN server configurations; the default `[]` adds no
+external service. Invalid configuration disables P2P and logs a warning that never contains the credentials. Each browser
+can opt out with `?p2p=off` or `new Net({ p2p: { enabled: false } })`. HTTPS (or localhost) provides WebCrypto;
+other deployments automatically use WebSocket. Deployment details — including what the optional relay path exposes to
+the other members of the room (the ICE host candidates, hence your LAN address) and the 2.5-second fallback gap — are in
+[DEPLOY.md](DEPLOY.md#26-p2p-公共状态转发).
 
 ## 3. The directory layout
 
@@ -94,10 +143,7 @@ so old imports keep working: `public/js/ui/gameLogic.js` (`public/js/ui/gameLogi
 | `server/index.js` | the process entry (`npm start`); `startServer()` wires `server/http/` |
 | `server/http/` | `csp.js` (site importmap hashes and independent simulation-Worker CSP), `config.js` (environment), `websocket.js` (sessions, `/ws`, permessage-deflate), `static.js` (the mounts, the `~<hash>` asset routes), `media.js`, `files.js` (MIME, brotli / gzip, ETag, ranges), `buildTag.js`, `routes.js` (`/healthz`), `traffic.js` (bytes sent by category and on the WebSocket, `/healthz?traffic=1`), `assetIndex.js` (the content hashes of `public/assets/` and `public/fonts/`, cached in `.cache/asset-hashes.json`), `assetViews.js` (the served `/data/assets.json` and `/data/local-assets.json`: every art URL with its hash segment; ASSETS.md), `common.js`, `boot.js` (a pending update package first, banner, shutdown) |
 | `server/net.js` | sessions and reconnect tokens, rate limits, message validation |
-| `server/bandwidthEmergency.js`, `server/match/freezeScheduler.js` | Linux egress/demand congestion detection and conditional 120-second retry; reversible HTTP/download admission protection and match-local timer freezing. See [ASSET_CACHE.md](ASSET_CACHE.md#带宽紧急保护) |
 | `server/lobby.js` | rooms, seats, AI seats, spectators; starts a `Match` |
-| `server/lobbyDiscovery.js`, `shared/lobbyDiscovery.js` | lobby subscriptions, changed-only paged room summaries, atomic fastest matching; shared page size and update interval |
-| `server/data.js` | loads `data/*.json` once (frozen) |
 | `server/data.js` | loads `data/*.json` once (frozen); `getVersionData` reads an official version's build under `data/versions/<slug>/` |
 | `server/versions.js` | the official versions a server enables (DESIGN §35.23; nothing set enables all four, `SP_VERSIONS` narrows, §35.23.11): each version's `cs` hashed at boot, its data, official-bounds snapshot and `/cs/` manifest loaded on first use, the offered difficulties, the welcome list, and the contents interface of the version match hosts (`server/match/host/` kind `'version'`, forked on the first match, never at boot) |
 | `server/plugins/` | the plugin system (PLUGINS.md, DESIGN §32): `registry.js` finds the language packs of `public/i18n/`, the pack folders of `packs/` and the plugins of `plugins/`, validates them (a cosmetic plugin's asset overlay too, its files hashed), answers `/packs/index.json`, `/plugins/index.json` and which files may be served, re-reads the folders when they change; `identity.js` computes the vanilla content hash `cs` from the served sim, shared code and data at start (`/cs/<cs16>/index.json`, `/healthz`, `welcome`, `room.state`); `visualSet.js` the visual sets of cosmetic plugins — a room's or a player's, named by `vs` — served at `/vs/<vs16>/overlay.json` (the composition and each plugin's writes: the browser composes the art itself, `public/js/assets.js`), their files at `/p/<id>/<hash8>/<path>`; `contentSet.js` builds a content set of data plugins (C1, DESIGN §32.5); `roomSets.js` turns a room's plugin list into its visual set and its content set, `contentSets.js` keeps the content sets rooms hold (by `cs`, the concurrent limit, `/cs/<cs16>/…`), `policy.js` reads the server owner's `plugins/config.json` (P1c, DESIGN §32.6) |
@@ -116,7 +162,7 @@ so old imports keep working: `public/js/ui/gameLogic.js` (`public/js/ui/gameLogi
 | `server/sim/Battle.js` | one battle field; its methods are in `server/sim/battle/` (`lifecycle.js`, `spawns.js`, `deploy.js`, `blocking.js`, `combat.js`, `status.js`, `summons.js`, `displacement.js`, `events.js` …) |
 | `server/sim/` (the rest) | `skills.js`, `ai.js`, `attack.js` (the explicit settlement API), `attack/` (hit, ordered injury effects, transfers, health, element, heal and helpers), `buffs.js`, `targeting.js`, `grid.js` (pathing), `units.js`, `professions.js`, `snapshot.js`, `spec.js` (the BattleSpec), `rehearsal.js` (tests AI layouts and picks the best, shared with the browser), `simdata.js` (data records → engine defs), `nodeData.js` (the Node-only data loader, never served) |
 | `server/sim/content/` | everything game-specific, installed into a battle by `server/sim/content/index.js` |
-| `server/sim/content/kits/` | the operator kits: `ops/` holds one file per chess (`<chessId>-<codename>.js`, 129), per 补位 stand-in (`standin-<codename>.js`, 9) and per 自选 operator (`op-<codename>.js`, 72); `shared/` the helpers several kits use; `index.js` the registry; `README.md` the guide |
+| `server/sim/content/kits/` | the operator kits: `ops/` holds one file per chess (`<chessId>-<codename>.js`, 129), per 补位 stand-in (`standin-<codename>.js`, 9) and per 自选 operator (`op-<codename>.js`, 75); `shared/` the helpers several kits use; `index.js` the registry; `README.md` the guide |
 | `server/sim/content/enemies/` | the enemy kits by special type (`invisible.js`, `times.js`, `element.js`, `dot.js`, `reflection.js`, `fly.js`, `special.js`) and `leaders.js`; `server/sim/content/enemies.js` dispatches them, `server/sim/content/bosses.js` scripts the leaders |
 | `server/sim/content/garrisons/`, `items/`, `bands/` | 特质, equipment and strategies: `battle.js` is the battle side, `meta.js` the prep side (`registerMeta`, META §2) |
 | `server/sim/content/bonds/` | the 23 bonds: `core.js` the 8 core bonds (both sides), `server/sim/content/bonds/addon/` the 15 add-on bonds (`battle.js`, `meta.js`) |
@@ -136,7 +182,8 @@ so old imports keep working: `public/js/ui/gameLogic.js` (`public/js/ui/gameLogi
 | `public/js/battle/` | `runner.js` (the local battle clock and reports), `simHost.js` (C4: vanilla InPageSimHost, every gameplay set WorkerSimHost), `simWorker.js` / `simWorkerRuntime.js` (pure Worker engine, no JSON fetch), `simLoader.js` (shared data loader), `rehearsal.js` / `rehearsalWorker.js` (same-origin module Worker: test AI layouts when `SP_BOT_REHEARSAL=host`), `observe.js` (who may watch which field) |
 | `public/js/screens/` | `title.js`, `lobby.js`, `room.js`, `loadout.js` (干员调配), `cultivation.js` (its 潜能 / 练度 controls), `ownership.js` (干员持有), `diy.js` (自选编队), `briefing.js`, `bandDraft.js`, `game.js` with `public/js/screens/game/`, `result.js` |
 | `public/js/ui/` | the HUD components (`hud.js`, `shopBar.js`, `detailPanel.js`, `bondStrip.js`, `teamPanel.js` …); `public/js/ui/gameLogic/` the pure in-match logic, unit-tested in Node |
-| `public/js/render/` | the field view: `app.js` with `public/js/render/app/`, `units.js` and `spine.js` (models), `tiles.js`, `projection.js`, `interp.js`, `pick.js`, `drag.js`, `public/js/render/fx/` (effects; `kinds.js` maps the fx kinds), `public/js/render/vfx/` (the official battle effects from the local client: a Unity ParticleSystem interpreter, GLSL shader ports, the WebGL2 pass, the event wiring and the skills' plans and their runtime, `skills.js` / `skillfx.js`, the 驭械术士's floating units, `funnels.js` / `funnelfx.js`; DESIGN §9), `public/js/render/board3d/` (the official 3D board) |
+| `public/js/render/` | the field view: `app.js` with `public/js/render/app/`, `units.js` and `spine.js` (models; `facing.js` with the `faceModes.js` table: an operator's model turning toward its attack target, DESIGN §37.329), `tiles.js`, `projection.js`, `interp.js`, `pick.js`, `drag.js`, `public/js/render/fx/` (effects; `kinds.js` maps the fx kinds), `public/js/render/vfx/` (the official battle effects from the local client: a Unity ParticleSystem interpreter, GLSL shader ports, the WebGL2 pass, the event wiring and the skills' plans and their runtime, `skills.js` / `skillfx.js`, the 驭械术士's floating units, `funnels.js` / `funnelfx.js`; DESIGN §9), `public/js/render/board3d/` (the official 3D board) |
+| `public/js/ui/shop/`, `public/js/render/shop/` | the regulation shop drawn on a canvas (DESIGN §37.240): `ui/shop/gate.js` (the capability gate: an official theme's local group carries `prefabs.json` + `card.json` + `shop.json`, a ready preload; a promotion reward stays in the same shop; a spectator seat has no shop at all, while stand-in and DIY cards render like any other), `ui/shop/ShopCanvas.js` (the in-match mount, two-tap flow, reward row synthesis, the in-canvas 稍后/选择奖励 control that blocks refresh/freeze while the reward row is shown, and the one fallback to `ShopBar`), `ui/shop/marks.js` (the project's own card marks — skill, 替补 / 自选, owned pips, 可晋升 — as the model behind the DOM overlay), `ui/shop/host.js` (canvas, fonts, PIXI, hotspots, the card-mark overlay, RAF, runtime cache; `preloadShopRuntime`), `ui/shop/scene.js` + `prefab.js` + `slots.js` + `mainView.js` + `cardView.js` + `widgets.js` (the ported panels and the card view), `ui/shop/adapter/` (`m.private` → the render model, and the prefab metadata), `public/js/ui/prefab/shopDocs.js` (the theme pack's three documents and its `@font-face` faces), `public/css/screens/game-shop-canvas.css`; the card layer itself in `public/js/render/shop/`: `cardStage.js` (WebGL2, glyph LRU, context-loss flag, resource destroy), `cardWebgl.js`, `cardTimeline.js`, `cardParticles.js`, `cardRecords.js`, `uguiLayout.js`; `public/dev/shop-webgl.html` draws every state for manual checks |
 | `public/css/`, `public/i18n/<code>.json` | the styles; the UI strings of each language pack (English ships) |
 | `public/studio/` | the plugin studio's page (`/studio/`, local network only): `index.html`, `studio.css`; `public/studio/js/main.js` the shell, `api.js` keyed requests, `create.js` / `picker.js` creation, `slots.js` / `info.js` / `issues.js` editing and findings, `labels.js` display names |
 | `public/studio/js/` (gameplay and import) | `authoring.js` / `validateDraft.js` wizard saves and validation; `editors/` template forms (including `dslForm.js` and shared `controls.js`); `trial.js` trial controls; `preview/` the game's cards, field and sound plus `replay.js` / `layers.js`; `forge.js` and `catalog.js` import/install flows |
@@ -151,7 +198,7 @@ so old imports keep working: `public/js/ui/gameLogic.js` (`public/js/ui/gameLogi
 | `packs/` | content packs installed as folders, `packs/<id>/pack.json` + files (PACKS.md); empty in the repository but for its readme |
 | `plugins/` | a server's plugins, `plugins/<id>/plugin.json` + files (PLUGINS.md); git-ignored but for its readme, its guide for AI agents (`plugins/AGENTS.md`) and the templates (`plugins/_template/cosmetic/`, `plugins/_template/content/`, `plugins/_template/script/`, `plugins/_template/ui/`) |
 | `schemas/` | JSON Schemas of manifests, asset overlays, compact records, DSL, UI messages and community catalogues (PLUGINS.md §15), for editors and AI agents |
-| `tools/` | `build-data.mjs`, `build-i18n.mjs`, `i18n.mjs` (UI strings, language packs), `packs.mjs` (content packs), `plugin.mjs` (plugins: list, check, pack, new, test, errors, surface, import-forge, install, catalog), `setup.mjs` / `fetch-assets.mjs` / `tools/assets/` (art and audio), `tools/local-extract/` (art from a local game client), `vendor.mjs`, `golden.mjs`, `check-imports.mjs`, `package.mjs` / `package-update.mjs` (the release zips, the update package, the example asset pack), `doctor.mjs`; sweeps: `matchrun.mjs`, `simrun.mjs`, `botbench.mjs`, `balance.mjs` |
+| `tools/` | `build-data.mjs`, `build-i18n.mjs`, `i18n.mjs` (UI strings, language packs), `packs.mjs` (content packs), `plugin.mjs` (plugins: list, check, pack, new, test, errors, surface, import-forge, install, catalog), `setup.mjs` / `fetch-assets.mjs` / `tools/assets/` (art and audio), `tools/local-extract/` (art from a local game client: `extract.py`; `--only skins` writes cosmetic-plugin folders of the operator outfits and of the summons' outfits they bring; `--only theme` writes the theme pack alone, `--only shopdocs` adds the canvas shop's `card.json` / `shop.json` through the same `autochess_themes.py` (`export_themes(..., shopdocs=True)`) plus its warn-only enrichment (DESIGN §37.240; `tools/local-extract/SHOPDOCS.md` is the producer's provenance), `fonts.py` + `--only font` the theme's font bytes (kept local: no package ships them)), `vendor.mjs`, `golden.mjs`, `check-imports.mjs`, `package.mjs` / `package-update.mjs` (the release zips, the update package, the example asset pack), `doctor.mjs`; sweeps: `matchrun.mjs`, `simrun.mjs`, `botbench.mjs`, `balance.mjs` |
 | `test/` | `node:test` suites by area: `test/content/` (kits, enemies, bonds, items), `test/sim/` (the engine), `test/match/` (match engine, bots), `test/ui/`, `test/render/`, `test/golden/` (the stored digests), `test/plugins/` and `test/studio/` (the plugin system, the studio), `test/helpers/` (`battleHarness.js`; `designDocs.js`, the design document in § order for the doc tests), `test/e2e/` (browser and bot runs) |
 | `types/` | JSDoc typedefs of the type-checked slice (`types/README.md`) |
 | `docs/` | the documents; `docs/DESIGN.md` the index of the design document, `docs/design/` its current rules, `docs/history/` its per-release revisions; `docs/research/` the research on the official mode |
@@ -163,6 +210,10 @@ official zh_CN tables (.cache/gamedata) ─┐
 docs/research/*.json ────────────────────┴─▶ tools/build-data.mjs ─▶ data/*.json
 official EN tables ────────────────────────▶ tools/build-i18n.mjs ─▶ data/i18n/en.json
 public mirrors, a local client ────────────▶ tools/setup.mjs ──────▶ public/assets/ + data/assets.json
+local client's theme packs ────────────────▶ tools/local-extract ──▶ public/assets/local/themes/<id>/ +
+                                              (--only theme,          data/local-assets.json (groups
+                                               --only shopdocs,       themes/<id> and fonts; the fonts
+                                               --only font)           stay local: no package ships them)
 
 data/*.json ──────────┬─▶ server/data.js ─────────────▶ the match, the server's battles
                       ├─▶ public/js/data.js ──────────▶ the UI
@@ -192,6 +243,25 @@ public/assets/ ─────────▶ public/js/render/, public/js/audio
   per run, heapUsed after GC): the loader's own allocation drops from 34.3 MiB to 26.0 MiB — the ten adopted files are
   5.19 MB of JSON and are not parsed again. In a browser the absolute numbers differ; the saving is the same second copy
   that no longer exists.
+- **The shop canvas.** The regulation shop can be painted from a theme pack (DESIGN §37.240): a local-client
+  extraction writes `public/assets/local/themes/<id>/prefabs.json`, `card.json` and `shop.json` plus the manifest groups
+  `themes/<id>` and `fonts` (`tools/local-extract/extract.py --only theme` / `--only shopdocs`; the optional font job runs
+  in a full extract or alone with `--only font`; `public/assets/local/` and `data/local-assets.json` stay git-ignored).
+  `fonts` and `item` are optional local-extract groups like `ui/cursor` (§37.240): a full extract attempts them, a missing
+  `Arknights_Data` or a pinned-bytes mismatch only warns, and an absent key is not a stale extraction. The faces and
+  `public/assets/local/fonts/` stay local and no package ships them (`tools/package.mjs` `FONT_ART_PREFIX`,
+  `withoutHeldFonts`), so a host of a release package serves no local face and the canvas falls back to the system
+  stack. In the browser the chain is: the group entries →
+  `public/js/ui/prefab/shopDocs.js` `themeShopDocs` (the three documents) and `themeFonts` (the `@font-face` sheet) →
+  `public/js/ui/shop/adapter/model.js` (`m.private` → the render model; the operator card's portrait follows the shop
+  owner's outfit through `ownerSkin`, §37.240) → `public/js/ui/shop/scene.js` →
+  `public/js/render/shop/cardStage.js` (WebGL2). `public/js/ui/shop/gate.js` decides from the installed group and the
+  preloaded runtime whether the canvas replaces `public/js/ui/shopBar.js`; a promotion or special reward keeps the canvas
+  and draws every `offer.slots` card at price 0 inside the same frame (a 6-slot offer grows the row, a 2/3-slot offer
+  keeps the last positions, the item slot is hidden); without the
+  three documents, or on any failure, the DOM bar renders. An imported official pack contributes the
+  same group entries with blob URLs, so its documents are read from the page's stored bytes (the CSP's `connect-src`
+  `'self'` forbids fetching a blob).
 - **Languages.** Chinese is the source language; every other language is a pack — `public/i18n/<code>.json` (UI
   strings) and optionally `data/i18n/<code>.json` (game texts), listed by the server at `/packs/index.json`
   (`server/packs.js`; PACKS.md). The English game texts come from the official EN client (`tools/build-i18n.mjs` →
@@ -242,6 +312,7 @@ public/assets/ ─────────▶ public/js/render/, public/js/audio
 | a new client message | `shared/protocol.js` (`C2S`), then `server/match/match/intents.js` (or `server/lobby.js` for `room.*`) | DESIGN §8 |
 | data from the official tables | `tools/build-data.mjs` | rebuild `--offline`, JSON compare, DATA.md, golden |
 | a screen or a HUD panel | `public/js/screens/`, `public/js/ui/`; pure logic in `public/js/ui/gameLogic/` | `test/ui/` |
+| the in-match shop, drawn on a canvas | `public/js/ui/shop/gate.js` (the gate), `public/js/ui/shop/ShopCanvas.js` (the mount and the fallback), `public/js/render/shop/cardStage.js` (the card layer) | DESIGN §37.240, `test/ui/shop-*.test.js`, the dev page `public/dev/shop-webgl.html` |
 | battle visuals | `public/js/render/fx/kinds.js`, `public/js/render/units.js`, `public/js/render/spine.js` | `test/render/` |
 | a UI text | `t('…')` in the code, the English in `public/i18n/en.json` | I18N.md |
 | a language | `public/i18n/<code>.json` (`node tools/i18n.mjs template <code>`), no code | I18N.md "Adding a language", PACKS.md |

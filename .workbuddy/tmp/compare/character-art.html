@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>角色美术缺口：改前 / 改后</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px 40px 64px; background: #080b0a; color: #e6efec;
+         font: 14px/1.65 "Microsoft YaHei", system-ui, sans-serif; }
+  h1 { margin: 0 0 6px; font-size: 24px; letter-spacing: .02em; }
+  .sub { margin: 0 0 28px; color: #8fa5a0; font-size: 13px; }
+  h2 { margin: 40px 0 14px; font-size: 17px; color: #35e0b4; display: flex; align-items: center; gap: 10px; }
+  h2::before { content: ''; width: 3px; height: 16px; background: #35e0b4; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  figure { margin: 0; background: #0d1311; border: 1px solid #1e2b27; border-radius: 6px; overflow: hidden; }
+  figure img { display: block; width: 100%; height: auto; }
+  figcaption { padding: 9px 14px; font-size: 12.5px; color: #9db3ad; border-top: 1px solid #1a2421; display: flex; justify-content: space-between; }
+  figcaption b { color: #e6efec; font-weight: 600; }
+  .bad { color: #ff8f7a; }
+  .good { color: #4ee0b0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 4px; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid #182320; }
+  th { color: #7f9a93; font-weight: 600; background: #0c1210; }
+  td.num { font-variant-numeric: tabular-nums; }
+  .note { margin-top: 26px; padding: 14px 16px; background: #0b1512; border-left: 3px solid #2d6b58; color: #a9bfb9; font-size: 13px; }
+  .note b { color: #e6efec; }
+  code { background: #101a17; padding: 1px 5px; border-radius: 3px; color: #7fe6c6; font-size: 12px; }
+</style>
+</head>
+<body>
+  <h1>角色美术缺口：改前 / 改后</h1>
+  <p class="sub">选择策略（策略墙 = 61 张干员头像卡）· 同一账号、同一台服务器、同一份数据，只补了缺失的图片文件</p>
+
+  <h2>策略墙：空卡 → 全部有立绘</h2>
+  <div class="pair">
+    <figure>
+      <img src="draft.png" alt="改前" />
+      <figcaption><b>改前</b><span class="bad">44 / 61 张卡无图（首屏可见 21 张）</span></figcaption>
+    </figure>
+    <figure>
+      <img src="draft-after.png" alt="改后" />
+      <figcaption><b>改后（上半屏）</b><span class="good">53 / 61 已出图，其余在下方懒加载</span></figcaption>
+    </figure>
+  </div>
+
+  <h2>滚到底部：61 / 61 全部有图</h2>
+  <figure>
+    <img src="draft-after-bottom.png" alt="改后底部" />
+    <figcaption><b>改后（下半屏）</b><span class="good">兜底审计：0 张缺图</span></figcaption>
+  </figure>
+
+  <h2>素材缺口清点</h2>
+  <table>
+    <thead><tr><th>类别</th><th>改前缺</th><th>现在缺</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>策略 / 盟约图标 <code>assets/band</code></td><td class="num bad">45 / 85</td><td class="num good">0 / 85</td><td>本轮补齐；策略墙与「核心盟约 / 附加盟约」共用</td></tr>
+      <tr><td>干员立绘 <code>assets/char/portrait</code></td><td class="num bad">54 / 269</td><td class="num good">1 / 269</td><td>只剩蓝毒一张（上游 dump 无此文件）</td></tr>
+      <tr><td>干员头像 <code>assets/char/avatar</code></td><td class="num bad">57 / 269</td><td class="num good">0 / 269</td><td>—</td></tr>
+      <tr><td>干员战内模型 <code>assets/spine/op</code></td><td class="num bad">43 名无模型</td><td class="num bad">43 名无模型</td><td>本版本 144 名可玩干员里 41 名受影响</td></tr>
+      <tr><td>道具 / 技能 / 语音</td><td class="num bad">13 / 105 / 2472</td><td class="num">12 / 2 / 2006</td><td>后台还在补，不影响这六屏</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note">
+    <b>为什么卡片是空的：</b>前端没有坏。策略墙读的是 <code>data/assets.json → bands[bandId] → /assets/band/*.png</code>，
+    而 <code>public/assets</code> 是 git-ignored 的本地美术目录，这台机器只下载了一部分：清单里登记 85 条，磁盘上只有 40 个文件，
+    取不到 URL 的卡片就落到「只有一个点」的占位。
+    <br /><br />
+    <b>战内模型仍缺的原因：</b>41 名干员的 Spine 模型在社区 dump（fexli / ArknightsGameResource）里不存在（实测 404），
+    只能由 <code>tools/local-extract</code> 从装有方舟客户端的机器上提取，属上游同源缺口，跟 UI 改写无关。
+  </div>
+</body>
+</html>

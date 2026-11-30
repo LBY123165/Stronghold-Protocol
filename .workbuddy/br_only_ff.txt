@@ -1,0 +1,67 @@
+(a) an all-AI co-op 绝境 match of 第一期下半 ends in its version host: no engine error, its version and cs
+--dry-run writes nothing; --json is stable and has no home path
+84 compact sockets in four rooms retain control/resync at 0.8 Mbps application budget plus cold HTTP
+Brotli/gzip/identity use distinct validators; HEAD, 304 and byte ranges retain exact response semantics
+CLI and server share environment-selected storage and persisted values win over the initial limit
+CLI environment-selected persistent storage and explicitly selected storage use the same format
+CLI honors offline, source and refresh options and keeps --json stdout parseable
+CLI notify explicitly queues a reference with UTF-8 confirmation; usage failures create nothing
+CLI publish/list/pin/unpin persist across independent processes with clean UTF-8 output
+CLI requires explicit Markdown input, rejects unknown/repeated arguments and never invents a publication
+CLI shows without writes, persists valid limit and unlimited, rejects invalid arguments before filesystem writes
+CLI test runs the template harness with composed data
+Forge behaviour becomes rules; an unknown switch is skipped
+Forge omitted options preserve a declared default and its conflict
+G4: a fresh default room.state and the welcome versions list stay pinned
+HTML pins every runtime subtree and relative ESM dependency, while keeping private/SW/assets excluded
+Mimic overdraw stays in the receiving fixed group, with public supply clamped until ownership leaves
+P9: dropped records map distinct chess/item ids to art keys, while retained targets stay usable
+a match unicast reuses the encoded bytes and keeps them as the result frame
+a pack that drops whole gameplay records says so, and a cosmetic aimed only at those records has nothing to apply to
+a rename failure rolls back only destinations this attempt created
+a second import into the same folder is refused and leaves the first folder as it was
+a socket that did not answer is terminated, and a hello-less one is closed
+a test room of a version plays in its host: test commands through the proxy against that version's data
+actual wildcard bind rechecks trusted and shutdown reaps the service
+all-bot match completes with script content and meta effects in production child
+an operator-level illustration lands on chars[<charId>].illust (and needs assets.override when the operator exists here)
+asset-cache-limit persists Mbps budgets, defaults the client to total, and restores unlimited
+bond: fresh template passes complete check and runs an unsaved trial battle
+boss music and ui sounds become a cosmetic overlay; an unknown sound bucket is named and left out
+cleanup never follows command symlinks or writes through a symlinked command directory
+concurrent imports fetch each missing table once
+data-only updates change HTML and only that file URL after restart; stale/invalid hashes cannot serve new bytes
+doctor CLI warns when manifest files are directories
+every deploy/ file is referenced by a deployment guide
+fewer connections than one chunk complete in the same tick, like the old loop
+links to private or other public files never enter catalog
+malicious zip and directory input is refused and a script in the pack is not executed
+mixed pack: cosmetic, content, ui and lang; refused pieces named with their reasons
+native and mixed sets require consent; mode changes identity; source responses must match descriptor bytes
+numbers pack: bond patch, operator and enemy, content set with no problems, kit script not run
+one outfit per skin: an id that is a skin key becomes that operator's own skins variant; no usable id collapses onto the operator
+operator discovery reuses W5 references, excludes the shipped roster, and never loads scripts/links
+owner CLI toggles strict admission without erasing the AI ceiling and validates before writing
+preview and dry-run leave Object.prototype unchanged on success and on a poisoned pack
+production SDK budget in SES disables one plugin, keeps other effects and live engine objects
+production match host and an isolated browser module tree agree
+raw GitHub failure falls back to jsDelivr and shares the chosen MirrorPolicy
+review: mixed rules/data retains declarations, permissions and bytes in validation, trial and save
+same script battle is bit-identical in match child and loadBrowserSim, spectator fetches no scripts
+sandbox catalogue, constrained preflight, no pin/public gate, real room needs no consent
+server startup applies private policy, CLI updates reach live waiting rooms, and closing stops reads
+setup notices installed official references absent from data/index, without reading scripts or links
+skin pack: cosmetic overlay, check --strict, pack, visual set with no problems
+studio preview/import use the CLI download path and offline flag without opening a port
+test join and watch require acknowledgement before any seat or private state is sent
+the CLI lists hits and fails only with --strict
+the isolated match host takes prep rules from the verified content set rather than create options
+the stdio LLM example runs through matchrun using only the loopback mock API
+the studio over HTTP
+this repo: only the Node data loader crosses the sim boundary
+trial child: vanilla and plugin repeated bit for bit, real frames, changed damage, unsaved draft and bad plugin refusal
+trial presets: wave, duel, and golden use engine events; invalid scenario refuses
+trusted activate routes, immutable lobby copies and health run in a child
+trusted close kills a SIGTERM-catching child and waits for exit
+trusted personal theme values never enter gameplay descriptors or room-facing hashes
+twenty concurrent first-touch Brotli downloads share stable bytes and later conditional requests

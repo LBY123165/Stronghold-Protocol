@@ -9,56 +9,12 @@
 import { DELAYS } from './common.js';
 import { wireMessage } from '../../../shared/i18n.js';
 
-/**
- * Frames that belong to one seat's own screen. A client controlling another seat (断线接管) must not have its own
- * seat's stream overwrite the active seat's board / battle, and a controlled seat's stream goes to its controller.
- */
-const SEAT_STREAM = new Set(['m.private', 'm.field', 'm.result', 'm.layer', 'm.unitStats',
-  'b.start', 'b.pool', 'b.end', 'b.snap', 'b.ev']);
-
 export class MatchMessaging {
   sendTo(playerId, msg) {
     if (this.disposed) return false;
     const ps = this.players.get(playerId) || this.spectators.get(playerId);
     if (!ps || ps.isBot || ps.left) return false;
-    let to = playerId;
-    if (ps.controlledBy) {
-      // a handed-over seat's screen belongs to its controller, and only while that controller shows it
-      const owner = this.players.get(ps.controlledBy);
-      if (!owner || owner.left || !owner.connected || owner.activeSeat !== ps.playerId) return false;
-      to = owner.playerId;
-    } else if (ps.activeSeat && SEAT_STREAM.has(msg?.t)) {
-      // this client is showing the handed-over seat: its own seat's stream is not the screen
-      return false;
-    }
-    try { return !!this.sendFn(to, msg); } catch (e) { this.reportError('send', e); return false; }
-  }
-
-  /**
-   * Whether this seat's screen can be sent to its owner or to a controller that currently shows it. A handed-over
-   * seat is disconnected, but its controller's active screen is that seat.
-   */
-  canReceive(ps) {
-    if (!ps || ps.isBot || ps.left) return false;
-    if (ps.connected) return true;
-    const owner = ps.controlledBy ? this.players.get(ps.controlledBy) : null;
-    return !!owner && owner.connected && !owner.left && owner.activeSeat === ps.playerId;
-  }
-
-  /**
-   * The seats this client may act for, and the one on screen. Sent only while the client has any (a normal seat
-   * never sees the frame); `clear` sends the empty frame once when control is released.
-   */
-  _sendControl(ps, { clear = false } = {}) {
-    if (!ps || ps.isBot || ps.left || ps.spectator || this.disposed) return;
-    const seats = [];
-    for (const id of ps.controlSeats || []) {
-      const p = this.players.get(id);
-      if (p && !p.left) seats.push({ playerId: p.playerId, name: p.name });
-    }
-    if (!seats.length && !clear) return;
-    const active = seats.some((s) => s.playerId === ps.activeSeat) ? ps.activeSeat : null;
-    this.sendTo(ps.playerId, { t: 'm.control', active, seats });
+    try { return !!this.sendFn(playerId, msg); } catch (e) { this.reportError('send', e); return false; }
   }
 
   broadcast(msg) {
@@ -68,10 +24,7 @@ export class MatchMessaging {
 
   /** @param {string|{ msgid: string, params?: object }} text a string or msg() (shared/i18n.js) */
   toast(ps, kind, text) {
-    // A seat that cannot be reached is skipped. `canReceive` is the takeover-aware check; a match object built
-    // without it (the messaging unit tests call the prototype method on a stub) falls back to the plain check.
-    const reachable = typeof this.canReceive === 'function' ? this.canReceive(ps) : !!(ps && ps.connected);
-    if (!ps || ps.isBot || ps.left || !reachable) return;
+    if (!ps || ps.isBot || ps.left || !ps.connected) return;
     this.sendTo(ps.playerId, { t: 'm.toast', kind, ...wireMessage(text) });
   }
 
@@ -111,18 +64,24 @@ export class MatchMessaging {
     if (m) this._privDirty.add(m.mate);
   }
 
-  /** Send pending m.private (per player, only when changed) and m.public (normally throttled ≤ 8/s). */
+  /** Send pending m.private (per player, only when changed) and m.public (throttled ≤ 10/s). */
   flush(forcePublic = false) {
     if (this.disposed) return;
     if (this._privDirty.size) {
       const list = [...this._privDirty];
       this._privDirty.clear();
       for (const ps of list) {
-        if (this.canReceive(ps)) this._sendPrivate(ps, false);
+        if (!(ps.isBot || ps.left || !ps.connected)) this._sendPrivate(ps, false);
         this._notifyPrepScouts(ps);
       }
     }
     if (this._pubDirty || forcePublic) this._maybeSendPublic(forcePublic);
+    try {
+      //推送侧边栏的干员信息
+      this._flushPeek();
+    } catch (e) {
+      this.reportError('peek', e);
+    }
   }
 
   _sendPrivate(ps, force) {

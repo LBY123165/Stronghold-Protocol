@@ -26,8 +26,9 @@
 //                a content set with gameplay plugins a room uses or used lately (server/plugins/contentSets.js: the same
 //                shape with `vanilla: false`, its plugins, settings and modes)
 //     /cs/<cs16>/index.json, /cs/<cs16>/bounds/official.json of an official version this server enables (DESIGN §35.23,
-//                server/versions.js file): its manifest (`version`, data URLs under /data/versions/<slug>/) and its
-//                official-bounds snapshot, cached for good
+//                server/versions.js file): its manifest (`version`, data URLs under /data/versions/<slug>/; optional
+//                `i18n` not part of `cs` — served no-cache with ETag so a later overlay is picked up) and its
+//                official-bounds snapshot (immutable)
 //     /data/versions/<slug>/<file>.json → another official version's data — only an enabled version's directory
 //                (versions.servedDirs(); the real path decides, in any spelling); `?v=` immutable like /data/. Every other
 //                path under data/versions/ is a 404, as before M1
@@ -70,7 +71,6 @@ import { ROOT, noopLog } from './config.js';
 import { sendError, sendJson } from './common.js';
 import { MIME, CompressCache, IMMUTABLE_CACHE, isNotModified, serveFile, serveBuffer } from './files.js';
 import { ASSET_INDEX_ROOTS, hashedFileOpts } from './assetIndex.js';
-import { RuntimeCache } from './runtimeCache.js';
 import { serveMedia } from './media.js';
 import { createPluginRegistry, sameIdentity, statIdentity } from '../plugins/registry.js';
 import { computeVanillaContent } from '../plugins/identity.js';
@@ -116,7 +116,7 @@ const CS_FILE = /^\/cs\/([0-9a-f]{16})\/([A-Za-z0-9._\/-]{1,200})$/;
  * Create the static request handler.
  * @param {{ publicDir: string, dataDir: string, sharedDir: string, simDir?: string, packsDir?: string, pluginsDir?: string,
  *   packs?: ReturnType<typeof createPluginRegistry>, content?: import('../plugins/identity.js').VanillaContent | null,
- *   log?: object, runtimeCache?: boolean,
+ *   log?: object,
  *   assetIndex?: ReturnType<typeof import('./assetIndex.js').createAssetIndex> | null,
  *   views?: ReturnType<typeof import('./assetViews.js').createManifestViews> | null,
  *   visual?: ReturnType<typeof createVisualSets> | null,
@@ -133,10 +133,7 @@ const CS_FILE = /^\/cs\/([0-9a-f]{16})\/([A-Za-z0-9._\/-]{1,200})$/;
  */
 export function createStaticHandler({ publicDir, dataDir, sharedDir, simDir = path.join(ROOT, 'server', 'sim'), packsDir = path.join(ROOT, 'packs'),
   pluginsDir = path.join(path.dirname(path.resolve(packsDir)), 'plugins'), packs = null, content = null, log = noopLog,
-  // runtimeCache: undefined leaves the decision to RuntimeCache (on unless SP_HTTP_RUNTIME_CACHE=0); false turns it
-  // off explicitly. A default of false here would silently disable the runtime cache for every caller that does not
-  // pass the flag — the ?rv= URLs would stop validating and the generated HTML would fall back to size-mtime ETags.
-  assetIndex = null, views = null, visual = null, contents = null, versions = null, runtimeCache }) {
+  assetIndex = null, views = null, visual = null, contents = null, versions = null }) {
   const registry = packs || createPluginRegistry({ publicDir, dataDir, packsDir, pluginsDir }, { log: /** @type {any} */ (log) });
   const sets = visual || (typeof registry.pluginFile === 'function' ? createVisualSets({ registry, log }) : null);
   let vanilla = content;
@@ -173,15 +170,22 @@ export function createStaticHandler({ publicDir, dataDir, sharedDir, simDir = pa
   const shimBody = Buffer.from(DATA_SHIM_JS);
   const shimTag = `"shim-${shimBody.length.toString(16)}"`;
   const gzipCache = new CompressCache(); // brotli and gzip bodies (files.js)
-  const runtime = new RuntimeCache({ publicDir, dataDir, sharedDir, simDir, shimBody, enabled: runtimeCache });
-  const immutable = 'public, max-age=31536000, immutable';
-  const stale = (req, res) => sendError(req, res, 409, '页面资源版本已变化，请刷新页面 · Runtime version changed, reload');
 
   return async function serveStatic(req, res, rawPath, query) {
     let decoded;
     try { decoded = decodeURIComponent(rawPath); } catch { sendError(req, res, 400, '请求地址无效 · Bad request'); return; }
     if (!decoded.startsWith('/') || decoded.includes('\0') || decoded.includes('\\')) {
       sendError(req, res, 400, '请求地址无效 · Bad request');
+      return;
+    }
+    // #603: serve only this root document, including after an update-zip overlay; never mount the repo root.
+    if (decoded === '/CHANGELOG.md') {
+      const abs = path.resolve(publicDir, '..', 'CHANGELOG.md');
+      const st = await fsp.stat(abs).catch(() => null);
+      if (!st?.isFile()) { sendError(req, res, 404, '页面不存在 · Not found'); return; }
+      await serveFile(req, res, abs, st, 'release', ['CHANGELOG.md'], query, gzipCache, log, {
+        cacheControl: 'no-cache', headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      });
       return;
     }
     // the plugin studio's page is never a static file (server/studio/index.js isStudioPath: any spelling of /studio/)
@@ -191,10 +195,10 @@ export function createStaticHandler({ publicDir, dataDir, sharedDir, simDir = pa
     const urlHash = hashed.hash;
     decoded = hashed.path;
     if (decoded === '/data.js') {
-      const version = await runtime.version(decoded, query);
-      if (version === false) { stale(req, res); return; }
-      await serveBuffer(req, res, shimBody, { type: MIME['.js'], tag: version ? `rv-${version.hash}` : shimTag,
-        cacheControl: version ? immutable : 'no-cache', cache: gzipCache });
+      const headers = { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-cache', ETag: shimTag, 'Content-Length': shimBody.length };
+      if (isNotModified(req, shimTag, new Date(0))) { delete headers['Content-Length']; res.writeHead(304, headers); res.end(); return; }
+      res.writeHead(200, headers);
+      res.end(req.method === 'HEAD' ? undefined : shimBody);
       return;
     }
     // The plugin catalogue (server/plugins/registry.js; never cached) and the vanilla content set's manifest
@@ -212,9 +216,12 @@ export function createStaticHandler({ publicDir, dataDir, sharedDir, simDir = pa
         // its content, so cached for good; 404 for a set this server does not keep
         const m = CS_FILE.exec(decoded);
         const safe = !!m && !m[2].split('/').some((s) => s === '' || s === '.' || s === '..' || s.startsWith('.'));
-        const f = safe && m ? (versions?.file(m[1], m[2]) || (contents ? contents.file(m[1], m[2]) : null)) : null;
+        const versionFile = safe && m && versions ? versions.file(m[1], m[2]) : null;
+        const f = versionFile || (safe && m && contents ? contents.file(m[1], m[2]) : null);
         if (!f) { sendError(req, res, 404, '页面不存在 · Not found', decoded.length <= 200 ? decoded : ''); return; }
-        await serveBuffer(req, res, { body: f.body, hash: `cs-${m[1]}-${(f.sha256 || 'index').slice(0, 8)}`, type: f.type || MIME['.json'], cacheControl: IMMUTABLE_JSON, key: `cs:${decoded}`, cache: gzipCache });
+        // version index lists i18n overlays outside cs — no-cache + ETag; bounds and plugin-set files stay immutable
+        const cacheControl = versionFile && m[2] === 'index.json' ? 'no-cache' : IMMUTABLE_JSON;
+        await serveBuffer(req, res, { body: f.body, hash: `cs-${m[1]}-${(f.sha256 || 'index').slice(0, 8)}`, type: f.type || MIME['.json'], cacheControl, key: `cs:${decoded}`, cache: gzipCache });
         return;
       }
       const body = Buffer.from(JSON.stringify(c.index));
@@ -338,7 +345,6 @@ export function createStaticHandler({ publicDir, dataDir, sharedDir, simDir = pa
       if (e && e.code === 'ENOENT' && mount.name === 'data' && segments.length === 1 && LOCAL_ART_MANIFESTS.has(segments[0])) {
         // Optional local-client art (DESIGN §13): an install without it gets an empty manifest instead of a 404,
         // so browsers don't log an error on every page load. Clients treat empty groups as "no local art".
-        if (new URLSearchParams(query).has('rv')) { stale(req, res); return; }
         res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache', 'Content-Length': EMPTY_LOCAL_ART.length });
         res.end(req.method === 'HEAD' ? undefined : EMPTY_LOCAL_ART);
       } else if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR' || e.code === 'EISDIR' || e.code === 'ENAMETOOLONG')) {
@@ -362,26 +368,6 @@ export function createStaticHandler({ publicDir, dataDir, sharedDir, simDir = pa
       const real = await fsp.realpath(absPath);
       const worker = await fsp.realpath(path.join(publicDir, 'js/battle/simWorker.js')).catch(() => null);
       if (real === worker) res.setHeader('Content-Security-Policy', SIM_WORKER_CSP);
-    }
-    // fork runtime versioning (build tag / stale detection): a runtime-tracked file is served from the runtime cache
-    const version = await runtime.version(decoded, query);
-    if (version === false) { stale(req, res); return; }
-    if (version) {
-      const body = await runtime.body(version, stat);
-      if (!body) { stale(req, res); return; }
-      await serveBuffer(req, res, body, { type: MIME[path.extname(absPath).toLowerCase()] || 'application/octet-stream',
-        tag: `rv-${version.hash}`, cacheControl: immutable, mtime: stat.mtime, cache: gzipCache });
-      return;
-    }
-    if (mount.name === 'public' && absPath === path.join(mount.dir, 'index.html')) {
-      let rendered;
-      try { rendered = await runtime.renderIndex(absPath); }
-      catch (error) { log.warn?.('[http] runtime cache unavailable, serving revalidated HTML', error.message); }
-      if (rendered) {
-        // Only a content ETag validates generated HTML: index.html's mtime alone cannot detect a data-only update.
-        await serveBuffer(req, res, rendered.body, { type: MIME['.html'], tag: rendered.tag, cache: gzipCache });
-        return;
-      }
     }
     const indexed = mount.name === 'public' && segments.length > 1 && ASSET_INDEX_ROOTS.includes(segments[0]);
     const opts = indexed ? hashedFileOpts(assetIndex, segments.join('/'), stat, urlHash) : (urlHash ? { cacheControl: 'no-cache' } : {});

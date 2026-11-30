@@ -1,9 +1,9 @@
 // Strategy draft 队友已选 (research 09 §5 / §7, DESIGN §14 corrections): a strategy a teammate already picked cannot be
 // chosen again — the server refuses it (server/match/match/phases.js pickBand → BAD_TARGET '队友已选'), bots re-draw, and the
-// UI marks it (screens/bandDraft.js teammateBands). Automatic assignments (a turn that runs out, a departing seat) give
-// the official default 「华法琳」 only while no teammate holds it, else the first free strategy (match/phases.js defaultBand; the
-// UI names it: bandDraft.js timeoutBand) — a timed-out turn takes the highlighted band first (g.bandFocus, match/phases.js
-// timeoutBand; user playtest #4 item 4: one countdown, BAND_TURN_SECONDS per turn, no separate step cap).
+// UI marks it (screens/bandDraft.js teammateBands). A turn that runs out gives the official default 「华法琳」 only while no
+// teammate holds it, else the first free strategy (match/phases.js defaultBand; the UI names it: bandDraft.js timeoutBand)
+// — it takes the highlighted band first (g.bandFocus, match/phases.js timeoutBand; user playtest #4 item 4: one countdown,
+// BAND_TURN_SECONDS per turn, no separate step cap). A departing seat's turn is the AI's, which re-draws a taken strategy.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -223,14 +223,17 @@ describe('server: automatic assignments never duplicate a teammate\'s strategy',
     m.dispose();
   });
 
-  test('a departing seat passes with a free strategy; mixed with bots nobody shares one', () => {
+  test('a departing seat: the AI drafts a free strategy for it at its turn; mixed with bots nobody shares one', () => {
     const h = draftOf({ humans: 3, seed: 5 });
     const m = h.m;
     const [first, second] = m.draft.order;
-    assert.deepEqual(m.handle(first, { t: 'g.band', bandId: 'band_bldsk' }), { ok: true });
+    // with Touch taken the AI draws any strategy but 歌利亚 alike for the leaver (§37.65) and re-draws a taken one
+    assert.deepEqual(m.handle(first, { t: 'g.band', bandId: 'band_amedic' }), { ok: true });
     m.onLeave(second);
-    assert.notEqual(m.draft.picks[second], 'band_bldsk', 'the leaver does not duplicate 华法琳');
-    assert.ok(DATA.bands[m.draft.picks[second]]);
+    h.sched.advance(1);
+    assert.ok(DATA.bands[m.draft.picks[second]], 'drafted at its turn');
+    assert.notEqual(m.draft.picks[second], 'band_amedic', 'the leaver does not duplicate Touch');
+    assert.notEqual(m.draftTurn(), second);
     m.dispose();
     for (const seed of [1, 2, 3, 4]) {
       const h2 = draftOf({ humans: 2, bots: 2, seed });
@@ -263,11 +266,9 @@ describe('UI: timeoutBand (the tip names what a timeout gives me)', () => {
     const all = allowedBands(Object.values(DATA.bands), 'MULTI');
     assert.deepEqual(all.map((b) => b.bandId), m.gd.bandIds(), 'same order as gd.bandIds');
     const [a, b, c, d] = m.draft.order;
-    // the picks live in the viewer's pool group (server/match/match/phases.js: every group keeps its own draft state)
-    const group = m.draftGroup(d);
     for (const picks of [[], ['band_bldsk'], ['band_bldsk', 'band_amiya'], ['band_amiya', 'band_duyaoy'], ['band_bldsk', 'band_amiya', 'band_duyaoy']]) {
-      group.picks = Object.fromEntries(picks.map((id, i) => [[a, b, c][i], id]));
-      const taken = teammateBands(new Map(Object.entries(group.picks)), d);
+      m.draft.picks = Object.fromEntries(picks.map((id, i) => [[a, b, c][i], id]));
+      const taken = teammateBands(new Map(Object.entries(m.draft.picks)), d);
       assert.equal(timeoutBand(all, taken), m.defaultBand(d), `picks ${picks}`);
     }
     m.dispose();
@@ -318,9 +319,8 @@ describe('UI: one countdown and the highlighted band (user playtest #4 item 4)',
     assert.equal(draftSelection('band_bldsk', { bands, taken: new Map([['band_bldsk', ['a']]]), myPick: null, myTurn: true }), 'band_amiya', 'taken on my turn ⇒ the default');
     assert.match(draftTip({ timed: true, turnSeconds: 30, autoName: '华法琳' }), /每位博士有 30 秒，超时将自动选择当前选中的「华法琳」/);
     assert.match(draftTip({ timed: true, turnSeconds: 30, autoName: '阿米娅', selected: false }), /超时将自动选择「阿米娅」$/);
-    // the skip is only offered while another manual player is still waiting (this capacity branch)
-    assert.equal(draftTip({ timed: true, turnSeconds: 30, autoName: null }), '联合模拟有其他手动玩家待选时可跳过一次；每位博士有 30 秒');
-    assert.equal(draftTip({ timed: false, autoName: '华法琳' }), '联合模拟有其他手动玩家待选时可跳过一次；本局不限时');
+    assert.equal(draftTip({ timed: true, turnSeconds: 30, autoName: null }), '联合模拟在选择策略时可以进行一次跳过；每位博士有 30 秒');
+    assert.equal(draftTip({ timed: false, autoName: '华法琳' }), '联合模拟在选择策略时可以进行一次跳过；本局不限时');
   });
 
   test('a single human with AI teammates: the draft is untimed (soloUntimed), keeps the co-op order and its skip', () => {
@@ -336,12 +336,7 @@ describe('UI: one countdown and the highlighted band (user playtest #4 item 4)',
     h.sched.advance(10 * 60_000);
     assert.equal(m.phase, PHASE.BAND_DRAFT, 'waits for the player');
     assert.equal(m.draftTurn(), 'p_0');
-    // this capacity branch: a skip only hands the turn to another MANUAL player (the client offers the same:
-    // hasManualTeammateAfter), so with only AI seats left the human picks instead of skipping
-    if (m.draft.order.length - m.draft.idx > 1) {
-      assert.deepEqual(m.handle('p_0', { t: 'g.bandSkip' }), { error: ERR.BAD_TARGET, detail: 'no manual teammate to pass to' });
-      assert.equal(m.draftTurn(), 'p_0', 'the turn stays with the human');
-    }
+    if (m.draft.order.length - m.draft.idx > 1) assert.deepEqual(m.handle('p_0', { t: 'g.bandSkip' }), { ok: true }, 'the co-op skip stays');
     m.dispose();
   });
 });

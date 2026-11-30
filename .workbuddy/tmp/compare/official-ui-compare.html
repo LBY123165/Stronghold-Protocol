@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>官方 UI 对照 · 卫戍协议 网页版</title>
+<style>
+  :root {
+    --bg: #070a09; --bg2: #0c1211; --line: #22322d; --line2: #35473f;
+    --mint: #46e0b4; --mint2: #64f7ce; --amber: #f7a72a; --red: #ff5858;
+    --text: #e6edeb; --dim: #93a29e; --lo: #6b7a76;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background:
+      radial-gradient(120% 70% at 8% -10%, rgba(70, 224, 180, .1), transparent 60%),
+      radial-gradient(90% 60% at 100% 0%, rgba(247, 167, 42, .07), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    font: 15px/1.7 "Noto Sans SC", -apple-system, "Segoe UI", sans-serif;
+    padding: 40px 32px 80px;
+  }
+  .wrap { max-width: 1400px; margin: 0 auto; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 22px; margin-bottom: 34px; }
+  .kicker { font: 600 12px/1 "Oxanium", monospace; letter-spacing: .28em; color: var(--mint); text-transform: uppercase; }
+  h1 { margin: 10px 0 6px; font-size: 30px; letter-spacing: .02em; }
+  h1 em { font-style: normal; color: var(--mint); }
+  .sub { color: var(--dim); font-size: 14px; }
+  h2 { margin: 44px 0 6px; font-size: 20px; display: flex; align-items: center; gap: 10px; }
+  h2::before { content: ''; width: 3px; height: 18px; background: var(--mint); box-shadow: 0 0 10px rgba(70, 224, 180, .6); }
+  h3 { margin: 26px 0 8px; font-size: 15px; color: var(--mint2); letter-spacing: .06em; font-weight: 600; }
+  p { color: var(--dim); margin: 8px 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin: 14px 0 6px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 14px 0 6px; }
+  @media (max-width: 1000px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+  figure { margin: 0; background: linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,0)) , var(--bg2);
+    border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 12px 30px rgba(0,0,0,.5); }
+  figure img { display: block; width: 100%; height: auto; }
+  figcaption { padding: 9px 12px; font-size: 12.5px; color: var(--dim); border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 10px; }
+  figcaption b { color: var(--text); font-weight: 600; }
+  .tag { font: 600 11px/1 "Oxanium", monospace; letter-spacing: .16em; padding: 4px 7px; border: 1px solid var(--line2); color: var(--dim); }
+  .tag.ref { color: var(--amber); border-color: rgba(247, 167, 42, .45); }
+  .tag.after { color: var(--mint); border-color: rgba(70, 224, 180, .45); }
+  .tag.before { color: var(--lo); }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0 8px; font-size: 13.5px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--mint); font-weight: 600; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
+  td.k { color: var(--text); white-space: nowrap; }
+  .ok { color: var(--mint); }
+  .todo { color: var(--amber); }
+  .block { color: var(--red); }
+  code { font: 12.5px/1.5 "JetBrains Mono", Consolas, monospace; background: rgba(70,224,180,.08); color: var(--mint2); padding: 1px 5px; border: 1px solid rgba(70,224,180,.16); }
+  ul { margin: 8px 0 8px 18px; color: var(--dim); }
+  li { margin: 4px 0; }
+  .note { border-left: 2px solid var(--amber); background: rgba(247,167,42,.06); padding: 10px 14px; color: #d9c9a9; font-size: 13.5px; margin: 14px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">Visual Diff · Stronghold Protocol</div>
+    <h1>官方截图 <em>×</em> 网页版现状：逐屏对照与已落地改动</h1>
+    <div class="sub">左/上为官方实机截图，右侧为本地实际运行截图（1920×1080，无头 Edge，<code>?board=3d</code> 强制三维棋盘）。本轮只改表面层，未动布局结构与任何选择器。</div>
+  </header>
+
+  <h2>一、确认本局信息（本轮重点）</h2>
+  <p>官方这一屏的观感来自三件事：分区标题是<b>压得很低</b>的暗色条（只有左侧一条窄薄荷边和一个小图标）、面板是双层玻璃带内沿高光、圆盘徽章有明显压印厚度。改动前我们的分区条是整条薄荷渐变、亮度接近按钮，视觉重心全被标题抢走。</p>
+  <div class="grid3">
+    <figure><img src="ref2.jpg" alt="官方"><figcaption><span class="tag ref">官方</span><b>确认本局信息</b></figcaption></figure>
+    <figure><img src="brief-before.png" alt="改前"><figcaption><span class="tag before">改前</span><b>薄荷实心标题条</b></figcaption></figure>
+    <figure><img src="brief-after.png" alt="改后"><figcaption><span class="tag after">改后</span><b>暗色板 + 窄薄荷边</b></figcaption></figure>
+  </div>
+  <ul>
+    <li>分区标题：<code>.brief .brief-h</code> 由横向薄荷渐变改为「顶部 5% 白色高光 + 暗色板」，加 <code>inset 2px 0 0 var(--mint-400)</code> 窄边与 1px 底部分隔线，字号从 .32 收到 .3，字色降到 <code>#e3ebe8</code>，右侧 micro 徽记透明度降到 .32。</li>
+    <li>面板体积：<code>.brief-sec</code> 加「顶部内高光 + 1px 内黑边 + 0 .16rem .4rem 外投影 + 薄荷微光」，玻璃层从单一渐变改成两层叠加。</li>
+    <li>圆盘压印：<code>.bond__core</code>（非贴图帧时）加内阴影与顶部 1px 高光，激活态叠一圈薄荷外发光。</li>
+    <li>准备就绪：<code>.brief-go</code> 补顶部白色高光与外发光，保持薄荷实心 + 深色字（官方同款）。</li>
+  </ul>
+
+  <h2>二、局内准备（战斗界面）</h2>
+  <p>官方局内的「立体感」有<b>两半</b>：一半是 HUD（实心薄荷的准备就绪、带角标的商店坞、卡片顶光），另一半是<b>战场本体</b>——沙岩台地、水面、木栈道那种实拍级 diorama。前者是 CSS，本轮已改；后者不是 CSS 能补的，见第三节。</p>
+  <div class="grid3">
+    <figure><img src="ref6.jpg" alt="官方"><figcaption><span class="tag ref">官方</span><b>局内准备</b></figcaption></figure>
+    <figure><img src="prep-before.png" alt="改前"><figcaption><span class="tag before">改前</span><b>准备就绪为描边</b></figcaption></figure>
+    <figure><img src="prep-after.png" alt="改后"><figcaption><span class="tag after">改后</span><b>薄荷实心 + 商店坞角标</b></figcaption></figure>
+  </div>
+  <ul>
+    <li>准备就绪：<code>.readybtn</code> 由「深色底 + 薄荷描边 + 亮字」改成官方那种「薄荷三段渐变 + 深色字 + 白色勾选框 + 顶部高光 + 外发光」；悬停再提亮，<code>is-on</code> / <code>disabled</code> 状态不变。</li>
+    <li>商店坞：<code>.shopbar__row</code> 加内沿高光、底部暗边、更深的外投影与四角 2px 薄荷括标（<code>::after</code> 八段 linear-gradient，不新增 DOM）。</li>
+    <li>卡片：<code>.scard</code> 加内描边与外投影，<code>::after</code> 152° 顶光；悬停上抬 .04rem 并用该卡稀有度色做描边+外发光。<code>.lvcard</code> 叠加 118° 斜向高光。</li>
+  </ul>
+  <div class="note"><b>为什么之前看着"纯 2D"：</b>无头/软件渲染下 <code>board3d</code> 的 <code>webgl2Available()</code> 会因 <code>failIfMajorPerformanceCaveat</code> 判定不可用而退回平面棋盘；本组局内截图用 <code>?board=3d</code> 强制三维后才拿到现在的样子。你在真实浏览器里默认就是三维。</div>
+
+  <h2>三、其余四屏：现状与官方差在哪</h2>
+  <div class="grid2">
+    <figure><img src="ref1.jpg" alt="官方房间"><figcaption><span class="tag ref">官方</span><b>同盟等待室</b></figcaption></figure>
+    <figure><img src="room.png" alt="现状房间"><figcaption><span class="tag before">现状</span><b>座位卡用彩色渐变，底部是琥珀斜纹大按钮</b></figcaption></figure>
+    <figure><img src="ref3.jpg" alt="官方策略"><figcaption><span class="tag ref">官方</span><b>选择策略（六列 + 右侧详情）</b></figcaption></figure>
+    <figure><img src="draft.png" alt="现状策略"><figcaption><span class="tag before">现状</span><b>四列网格，右侧留白，无详情面板</b></figcaption></figure>
+    <figure><img src="ref4.jpg" alt="官方编队"><figcaption><span class="tag ref">官方</span><b>确定自选编队</b></figcaption></figure>
+    <figure><img src="diy.png" alt="现状编队"><figcaption><span class="tag before">现状</span><b>选择自编（未编入时整屏近乎空白）</b></figcaption></figure>
+    <figure><img src="ref5.jpg" alt="官方启动"><figcaption><span class="tag ref">官方</span><b>协议启动</b></figcaption></figure>
+    <figure><img src="boot.png" alt="现状启动"><figcaption><span class="tag before">现状</span><b>协议启动过场（已重皮，结构一致）</b></figcaption></figure>
+  </div>
+
+  <h2>四、差异清单</h2>
+  <table>
+    <thead><tr><th>项目</th><th>官方</th><th>我们的现状</th><th>归类</th></tr></thead>
+    <tbody>
+      <tr><td class="k">分区标题条</td><td>暗色板 + 窄薄荷边 + 小图标</td><td>已改为同款</td><td class="ok">本轮已改</td></tr>
+      <tr><td class="k">面板体积</td><td>双层玻璃 + 内沿高光 + 深投影</td><td>已补内高光/内黑边/外投影</td><td class="ok">本轮已改</td></tr>
+      <tr><td class="k">准备就绪（局内）</td><td>薄荷实心 + 深色字 + 白勾选框</td><td>已改为实心</td><td class="ok">本轮已改</td></tr>
+      <tr><td class="k">商店坞 / 卡片</td><td>四角角标、卡片顶光、悬停抬起</td><td>已补</td><td class="ok">本轮已改</td></tr>
+      <tr><td class="k">核心盟约排列</td><td>2 行 × 4 列大圆盘</td><td>单行 8 个（auto-fill）</td><td class="todo">你说先不动</td></tr>
+      <tr><td class="k">选择策略</td><td>6 列网格 + 右侧干员/策略详情面板</td><td>4 列 + 右侧留白</td><td class="todo">待做（要动 JSX）</td></tr>
+      <tr><td class="k">同盟等待室</td><td>近黑玻璃座位卡、空位「＋邀请」、左下「交流」、右下薄荷「开始搜寻」</td><td>AI 席彩色渐变、红色 ✕、琥珀斜纹按钮</td><td class="todo">待做</td></tr>
+      <tr><td class="k">战场本体</td><td>沙岩台地/水面/木栈道的三维 diorama</td><td>只有三维棋盘面，无场景块</td><td class="block">受阻：场景包需本地客户端提取</td></tr>
+    </tbody>
+  </table>
+
+  <h3>关于战场本体（唯一真正的"2D 感"来源）</h3>
+  <p><code>board3d/load.js</code> 里 <code>loadScenePack(assets, stageId)</code> 读的是 <code>data/local-assets.json</code> 指向的场景 chunk（材质 / lightmap / 法线），由 <code>tools/local-extract/scenes.py</code> 从本机《明日方舟》客户端解出。本机没有这份提取产物，所以三维棋盘只有台面，没有台地、水面、栈道——官方截图里最抓眼的那层"实拍感"就是它。补齐方式：在装有客户端的机器上跑一次本地提取脚本并重新打包资源，不需要改渲染代码。</p>
+</div>
+</body>
+</html>

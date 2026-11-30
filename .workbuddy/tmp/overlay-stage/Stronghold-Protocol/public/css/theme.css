@@ -1,0 +1,422 @@
+/* ==========================================================================================
+   theme.css — Flagship Rhodes Island Tactical Design System
+   Tokens, fonts, root scale, base reset, atmospheric PRTS backdrops & precision utilities.
+
+   Root scale: 1rem = 100 design px at 1920×1080 and scales with min(vw/1920, vh/1080), so the
+   whole UI is authored in design pixels ÷ 100 (e.g. 24px → .24rem). The rule never drops below
+   40px, which keeps it clear of CJK browsers' minimum-font-size clamping. 1px hairlines stay px.
+   设置 → 异形屏适配 →「界面大小」 (ui/screenFit.js, DESIGN §35.43) multiplies the root by --sp-ui
+   (75–100 %, unset = 1: the design itself; only at 文字大小 小); every max(rem, px) floor carries the
+   same factor, a size floor never below min(its px, 32px), the font-size floors never (test/ui/ui-size.test.js).
+   ========================================================================================== */
+
+:root {
+  color-scheme: dark;
+  cursor: var(--sp-cursor-default, auto);
+
+  /* flagship obsidian-slate surfaces */
+  --bg-0: #070a09;
+  --bg-1: #0d1311;
+  --bg-2: #141d1a;
+  --bg-3: #1b2723;
+  --bg-4: #24332e;
+  --bg-glass: rgba(12, 18, 16, .80);
+  --bg-glass-hi: rgba(18, 26, 23, .88);
+  --bg-glass-lo: rgba(8, 12, 11, .72);
+  --bg-well: rgba(4, 7, 6, .82);
+  --line: #25342f;
+  --line-2: #344841;
+  --line-3: #4f6b61;
+  --line-soft: rgba(102, 152, 134, .22);
+  --line-bright: rgba(94, 247, 204, .38);
+
+  /* specular bevels & elevation shadows */
+  --bevel-top: inset 0 1px 0 rgba(255, 255, 255, .07);
+  --bevel-well: inset 0 1px 3px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .025);
+  --shadow-sm: 0 .06rem .18rem rgba(0, 0, 0, .42);
+  --shadow-md: 0 .14rem .38rem rgba(0, 0, 0, .54), 0 .03rem .1rem rgba(0, 0, 0, .32);
+  --shadow-lg: 0 .28rem .78rem rgba(0, 0, 0, .68), 0 .06rem .2rem rgba(0, 0, 0, .42);
+
+  /* Rhodes Island PRTS luminous accents */
+  --mint: #46e0b4;
+  --mint-500: #46e0b4;
+  --mint-400: #64f7ce;
+  --mint-600: #2ec99f;
+  --mint-glow: #1afbb9;
+  --mint-700: #279d7e;
+  --mint-800: #135040;
+  --mint-900: #0a2a21;
+  --mint-a06: rgba(70, 224, 180, .06);
+  --mint-a10: rgba(70, 224, 180, .11);
+  --mint-a20: rgba(70, 224, 180, .22);
+  --mint-a35: rgba(70, 224, 180, .36);
+  --gold: #ffca1a;
+  --gold-2: #f4c142;
+  --gold-a20: rgba(255, 202, 26, .22);
+  --amber: #f7a72a;
+  --amber-a20: rgba(247, 167, 42, .22);
+  --orange: #eb5e1e;
+  --orange-hi: #ff7e38;
+  --orange-a20: rgba(235, 94, 30, .24);
+  --red: #e8341c;
+  --red-abyss: #ff082c;
+  --red-premium: #ff5858;
+  --red-a20: rgba(232, 52, 28, .24);
+  --ice: #9ad4ff;
+  --ice-a20: rgba(154, 212, 255, .22);
+  --ice-900: #112638;
+
+  /* precision typography hierarchy */
+  --text-hi: #f4f7f6;
+  --text-md: #c6d1cd;
+  --text-lo: #8b9a94;
+  --text-dim: #5b6a64;
+  --text-on-mint: #04130e;
+  --fs-body: calc(.18 * var(--t));
+
+  /* difficulty (shared/constants.js DIFFICULTY_COLORS) */
+  --diff-funny: #f6a329;
+  --diff-normal: #e85a1a;
+  --diff-hard: #e73118;
+  --diff-abyss: #ff0024;
+
+  /* chess tier accents (I–VI), sampled from the official tier chips (img_chess_level_1..6) */
+  --tier-1: #a8a8a8;
+  --tier-2: #f2f2f2;
+  --tier-3: #34e6b2;
+  --tier-4: #34b8d8;
+  --tier-5: #f8bf00;
+  --tier-6: #f88000;
+
+  /* shop level tag colours (shopLevelDisplayDataDict) */
+  --lv-1: #434343;
+  --lv-2: #626654;
+  --lv-3: #445760;
+  --lv-4: #615b74;
+  --lv-5: #6c5e41;
+  --lv-6: #5d341e;
+
+  /* type */
+  --cjk-faces: 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Source Han Sans SC', 'Noto Sans CJK SC';
+  --font-cjk: var(--cjk-faces), sans-serif;
+  --font-num: 'Bender', 'Rajdhani', 'Oxanium', var(--cjk-faces), sans-serif;
+  --font-display: 'Novecento', 'Novecento Wide', 'Oxanium', 'Rajdhani', var(--cjk-faces), sans-serif;
+  --font-mono: 'Bender', 'Oxanium', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  /* fluid tactical motion */
+  --ease-out: cubic-bezier(.18, .86, .22, 1);
+  --ease-in-out: cubic-bezier(.56, 0, .28, 1);
+  --t-fast: 150ms;
+  --t-med: 210ms;
+  --t-slow: 260ms;
+
+  /* layers */
+  --z-screen: 1;
+  --z-banner: 40;
+  --z-conn: 75;
+  --z-modal: 80;
+  --z-toast: 90;
+  --z-tooltip: 95;
+  --z-rotate: 100;
+
+  /* bracket corners (see .brackets) */
+  --bk-c: var(--mint-500);
+  --bk-l: .15rem;
+  --bk-w: 2px;
+}
+
+/* Language packs (docs/I18N.md): the same characters take their own glyph forms per language. */
+:root:lang(ja) { --cjk-faces: 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', 'Meiryo', 'Noto Sans CJK JP', 'Noto Sans SC', 'Microsoft YaHei'; }
+:root:lang(ko) { --cjk-faces: 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', 'Noto Sans SC', 'Microsoft YaHei'; }
+:root:lang(zh-TW) { --cjk-faces: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans CJK TC', 'Noto Sans SC', 'Microsoft YaHei'; }
+
+/* ---- root scale ----------------------------------------------------------------------------- */
+html {
+  font-size: calc(clamp(40px, min(calc(100vw / 19.2), calc(100vh / 10.8)), 240px) * var(--sp-ui, 1));
+  font-size: calc(clamp(40px, min(calc(100vw / 19.2), calc(100svh / 10.8)), 240px) * var(--sp-ui, 1));
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  height: 100%;
+  background: var(--bg-0);
+}
+
+/* ---- text root: 设置 →「文字大小」 ----------------------------------------------------------- */
+:root { --t: 1rem; }
+:root[data-text="md"] { --t: max(1rem, 64px); }
+:root[data-text="lg"] { --t: max(calc(1rem * 1.15), 76px); }
+:root[data-text="xl"] { --t: max(calc(1rem * 1.3), 88px); }
+:root { --t-step: calc((var(--t) - 64px) / 12); }
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-0);
+  color: var(--text-hi);
+  font-family: var(--font-cjk);
+  font-size: calc(.18 * var(--t));
+  line-height: 1.5;
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+input, textarea, [contenteditable], .selectable { -webkit-user-select: text; user-select: text; }
+button, input, select, textarea { font: inherit; color: inherit; }
+input:is(:not([type]), [type="text"], [type="search"], [type="password"], [type="email"], [type="url"], [type="tel"], [type="number"]),
+textarea, [contenteditable="true"] { cursor: text; }
+a[href], summary { cursor: var(--sp-cursor-pointer, pointer); }
+button { cursor: var(--sp-cursor-pointer, pointer); }
+.sp-cursor-canvas[hidden] { display: none !important; }
+.sp-cursor-canvas::backdrop { background: transparent; pointer-events: none; }
+img { max-width: 100%; }
+h1, h2, h3, h4, p { margin: 0; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--mint-400); outline-offset: 2px; }
+
+::selection { background: var(--mint-500); color: var(--text-on-mint); }
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: rgba(0, 0, 0, .18); }
+::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--mint-600); }
+
+.sr-only {
+  position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ---- typography helpers ---------------------------------------------------------------------- */
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; letter-spacing: .025em; }
+.display { font-family: var(--font-display); text-transform: uppercase; letter-spacing: .14em; }
+.micro {
+  font-family: var(--font-display);
+  font-size: calc(.11 * var(--t));
+  line-height: 1.2;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.micro--mint { color: var(--mint-600); }
+.micro--gold { color: #b8921e; }
+.micro--hi { color: var(--text-lo); }
+.t-mint { color: var(--mint-400); }
+.t-gold { color: var(--gold); }
+.t-amber { color: var(--amber); }
+.t-orange { color: var(--orange-hi); }
+.t-red { color: var(--red-premium); }
+.t-ice { color: var(--ice); }
+.t-lo { color: var(--text-lo); }
+.t-dim { color: var(--text-dim); }
+
+/* ---- PRTS precision reticle corners ---------------------------------------------------------- */
+.brackets { position: relative; }
+.brackets::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--bk-c), var(--bk-c)) top left / var(--bk-l) var(--bk-w) no-repeat,
+    linear-gradient(var(--bk-c), var(--bk-c)) top left / var(--bk-w) var(--bk-l) no-repeat,
+    linear-gradient(var(--bk-c), var(--bk-c)) top right / var(--bk-l) var(--bk-w) no-repeat,
+    linear-gradient(var(--bk-c), var(--bk-c)) top right / var(--bk-w) var(--bk-l) no-repeat,
+    linear-gradient(var(--bk-c), var(--bk-c)) bottom left / var(--bk-l) var(--bk-w) no-repeat,
+    linear-gradient(var(--bk-c), var(--bk-c)) bottom left / var(--bk-w) var(--bk-l) no-repeat,
+    linear-gradient(var(--bk-c), var(--bk-c)) bottom right / var(--bk-l) var(--bk-w) no-repeat,
+    linear-gradient(var(--bk-c), var(--bk-c)) bottom right / var(--bk-w) var(--bk-l) no-repeat;
+  filter: drop-shadow(0 0 4px rgba(70, 224, 180, .18));
+  transition: opacity var(--t-med) var(--ease-out), filter var(--t-med) var(--ease-out);
+}
+
+/* ---- texture overlays ------------------------------------------------------------------------ */
+.fx-scan { position: relative; }
+.fx-scan::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, .022) 0 1px, transparent 1px 3px);
+  mix-blend-mode: screen;
+  z-index: 0;
+}
+
+.fx-noise {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .8  0 0 0 0 .92  0 0 0 0 .86  0 0 0 .5 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)' opacity='.45'/></svg>");
+}
+
+/* ---- global flagship PRTS backdrop (behind every screen) ------------------------------------- */
+.app-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.app-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(110% 75% at 50% 108%, rgba(26, 251, 185, .13), transparent 56%),
+    radial-gradient(65% 55% at 14% 12%, rgba(70, 180, 220, .07), transparent 62%),
+    radial-gradient(75% 58% at 86% 18%, rgba(70, 224, 180, .06), transparent 64%),
+    radial-gradient(85% 65% at 50% 42%, rgba(30, 48, 42, .42), transparent 72%),
+    linear-gradient(180deg, #070a09 0%, #0b110f 52%, #060908 100%);
+}
+.app-bg::before {
+  /* dual-scale Rhodes Island tactical survey grid */
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(rgba(70, 224, 180, .065) 1px, transparent 1px) 0 0 / 3.2rem 3.2rem,
+    linear-gradient(90deg, rgba(70, 224, 180, .065) 1px, transparent 1px) 0 0 / 3.2rem 3.2rem,
+    linear-gradient(rgba(70, 224, 180, .028) 1px, transparent 1px) 0 0 / .8rem .8rem,
+    linear-gradient(90deg, rgba(70, 224, 180, .028) 1px, transparent 1px) 0 0 / .8rem .8rem;
+  -webkit-mask-image: radial-gradient(92% 82% at 50% 50%, #000 28%, transparent 86%);
+  mask-image: radial-gradient(92% 82% at 50% 50%, #000 28%, transparent 86%);
+}
+.app-bg::after {
+  /* subtle telemetry scanlines + cinema vignette + micro-grain */
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .016) 0 1px, transparent 1px 3px),
+    radial-gradient(128% 98% at 50% 50%, transparent 52%, rgba(0, 0, 0, .72) 100%),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .75  0 0 0 0 .88  0 0 0 0 .82  0 0 0 .55 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)' opacity='.3'/></svg>");
+  opacity: .92;
+}
+
+/* ---- screens --------------------------------------------------------------------------------- */
+.screen {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-screen);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: screen-in var(--t-slow) var(--ease-out) backwards;
+}
+/* Opacity only: a transform here would become the containing block of fixed overlays. */
+@keyframes screen-in { from { opacity: 0; } }
+
+.screen__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* crosshair "+" marks used as tactical reticle decoration */
+.cross {
+  position: absolute;
+  width: .22rem;
+  height: .22rem;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--mint-700), var(--mint-700)) center / 100% 1px no-repeat,
+    linear-gradient(var(--mint-700), var(--mint-700)) center / 1px 100% no-repeat;
+  opacity: .72;
+}
+
+/* ---- boot splash (index.html, removed by main.js) ------------------------------------------- */
+.boot {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(60% 50% at 50% 50%, rgba(26, 251, 185, .08), transparent 70%),
+    var(--bg-0);
+  z-index: 200;
+  transition: opacity 280ms var(--ease-out);
+}
+.boot.is-done { opacity: 0; pointer-events: none; }
+.boot__inner { display: grid; justify-items: center; gap: .2rem; }
+.boot__hex {
+  width: .68rem;
+  height: .68rem;
+  border: 2px solid var(--mint-400);
+  clip-path: polygon(25% 3%, 75% 3%, 100% 50%, 75% 97%, 25% 97%, 0 50%);
+  animation: boot-spin 1.5s linear infinite;
+  background: linear-gradient(135deg, transparent 42%, rgba(100, 247, 206, .42) 50%, transparent 58%);
+  filter: drop-shadow(0 0 .14rem rgba(26, 251, 185, .4));
+}
+.boot__text {
+  font-family: var(--font-display);
+  font-size: .13rem;
+  letter-spacing: .44em;
+  padding-left: .44em;
+  color: var(--mint-500);
+  text-shadow: 0 0 .14rem rgba(26, 251, 185, .28);
+}
+.boot__err { max-width: 6rem; text-align: center; color: var(--text-lo); font-size: .16rem; line-height: 1.6; }
+@keyframes boot-spin { to { transform: rotate(360deg); } }
+
+/* ---- rotate-device hint (portrait phones/tablets) ------------------------------------------- */
+.rotate-hint {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-rotate);
+  display: none;
+  place-items: center;
+  align-content: center;
+  gap: 18px;
+  padding: 24px;
+  text-align: center;
+  background:
+    radial-gradient(80% 60% at 50% 45%, rgba(26, 251, 185, .08), transparent 70%),
+    var(--bg-0);
+  color: var(--text-md);
+  font-size: 16px;
+}
+html.sp-modal-open .rotate-hint { display: none !important; }
+.rotate-hint__phone {
+  width: 54px;
+  height: 90px;
+  border: 2.5px solid var(--mint-400);
+  border-radius: 10px;
+  position: relative;
+  background: linear-gradient(180deg, rgba(70, 224, 180, .12), rgba(70, 224, 180, .02));
+  animation: rotate-phone 2.4s var(--ease-in-out) infinite;
+  box-shadow: 0 0 28px rgba(26, 251, 185, .28), inset 0 1px 0 rgba(255, 255, 255, .18);
+}
+.rotate-hint__phone::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 7px;
+  width: 16px;
+  height: 3px;
+  margin-left: -8px;
+  background: var(--mint-400);
+  border-radius: 2px;
+  box-shadow: 0 0 6px var(--mint-glow);
+}
+.rotate-hint__title { font-size: 20px; font-weight: 700; letter-spacing: .06em; color: var(--text-hi); }
+.rotate-hint__micro { font-family: var(--font-display); font-size: 11px; letter-spacing: .34em; color: var(--mint-600); }
+@keyframes rotate-phone {
+  0%, 20% { transform: rotate(0deg); }
+  50%, 75% { transform: rotate(-90deg); }
+  100% { transform: rotate(0deg); }
+}
+@media (orientation: portrait) and (max-width: 1024px) {
+  .sp-rotatable .rotate-hint { display: grid; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

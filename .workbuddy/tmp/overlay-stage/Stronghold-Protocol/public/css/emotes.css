@@ -1,0 +1,396 @@
+/* ==========================================================================================
+   emotes.css — Tactical Emote Wheel & Avatar Expression Bubbles (交流)
+   public/js/ui/emotes.js — Research 09 §4: picture-only bubbles, 3×2 pager per theme, 1 s CD.
+   Sizes follow the official sprites at 1 px = .01rem (1920-wide reference): emoji_btn 151×55,
+   emoji_bkg 313×231, emoji_cell_bkg 85×85, emoji_bubble_bkg 108×97.
+   Geometric boxes stay locked so devices.css coarse touch targets align pixel-for-pixel.
+   ========================================================================================== */
+
+/* ---- picture / fallback glyph --------------------------------------------------------------- */
+.eart {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.eart--glyph {
+  display: grid;
+  place-items: center;
+  border-radius: 22%;
+  background:
+    radial-gradient(circle at 50% 38%, rgba(70, 224, 180, .16), rgba(70, 224, 180, 0) 72%);
+  color: rgba(198, 209, 205, .68);
+}
+.eart--glyph .icon { width: 58%; height: 58%; }
+.eart--pending { visibility: hidden; }
+
+/* ---- 交流 button ---------------------------------------------------------------------------- */
+.ewheel { position: relative; }
+.ewheel__btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: .08rem;
+  height: .56rem;
+  min-width: 1.51rem;
+  padding: 0 .2rem 0 .14rem;
+  background-color: rgba(11, 17, 15, .88);
+  background-image:
+    repeating-linear-gradient(-55deg, rgba(70, 224, 180, .035) 0 2px, transparent 2px 6px),
+    linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, 0) 50%, rgba(0, 0, 0, .22));
+  border: 1px solid var(--line-2);
+  border-radius: .04rem;
+  box-shadow: var(--bevel-top), 0 .04rem .14rem rgba(0, 0, 0, .42);
+  -webkit-backdrop-filter: blur(8px) saturate(125%);
+  backdrop-filter: blur(8px) saturate(125%);
+  color: var(--text-md);
+  font-size: .18rem;
+  font-weight: 700;
+  letter-spacing: .1em;
+  line-height: 1;
+  transition: color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out),
+    background-color var(--t-fast) var(--ease-out), box-shadow var(--t-med) var(--ease-out),
+    filter var(--t-fast) var(--ease-out), opacity var(--t-fast) var(--ease-out);
+}
+.ewheel__btn .icon {
+  width: .3rem;
+  height: .3rem;
+  color: var(--mint-500);
+  filter: drop-shadow(0 0 .06rem rgba(26, 251, 185, .28));
+}
+.ewheel__btn:hover:not(:disabled),
+.ewheel__btn.is-on {
+  background-color: rgba(19, 44, 36, .92);
+  color: var(--mint-400);
+  border-color: var(--mint-500);
+  box-shadow: var(--bevel-top), 0 0 .2rem rgba(26, 251, 185, .26), 0 .05rem .16rem rgba(0, 0, 0, .45);
+}
+.ewheel__btn:disabled { opacity: .5; cursor: not-allowed; }
+
+/* emoji_btn 151×55: plate x 3–147, y 0–45 (a shadow below); the robot face + '<' chevron span x 22–79. */
+.ewheel__btn.has-sprite {
+  --ewb-w: max(1.51rem, 32px, calc(72px * var(--sp-ui, 1)));
+  width: var(--ewb-w);
+  height: calc(var(--ewb-w) * 55 / 151);
+  min-width: 0;
+  padding: 0;
+  display: block;
+  background: var(--ewheel-btn) left bottom / 100% 100% no-repeat;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: #f2f2f2;
+}
+.ewheel__btn.has-sprite .ewheel__label {
+  position: absolute;
+  left: 57%;
+  right: 3%;
+  top: 0;
+  height: 82%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-size: calc(var(--ewb-w) * 18 / 151);
+  letter-spacing: .06em;
+  line-height: 1;
+}
+.ewheel__btn.has-sprite:hover:not(:disabled),
+.ewheel__btn.has-sprite.is-on {
+  color: #fff;
+  filter: brightness(1.18) drop-shadow(0 0 .08rem rgba(70, 224, 180, .28));
+  border: 0;
+  box-shadow: none;
+}
+.ewheel__btn.has-sprite:disabled { opacity: 1; color: rgba(242, 242, 242, .45); }
+.ewheel__btn.is-cooling { cursor: var(--sp-cursor-default, default); }
+.ewheel__label { white-space: nowrap; }
+
+/* ---- panel: one 3×2 page per theme (exact 3.13×2.31rem geometry) ---------------------------- */
+/* emoji_bkg is 313×231 with a soft shadow margin; its opaque plate spans x 15–297, y 13–212. */
+.ewheel__panel {
+  position: absolute;
+  left: -.15rem;
+  bottom: calc(100% + .02rem);
+  z-index: 7;
+  width: 3.13rem;
+  height: 2.31rem;
+  padding: 0;
+  box-sizing: border-box;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  transform-origin: .45rem 100%;
+  animation: emo-panel-in 165ms var(--ease-out);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* PRTS frosted glass look-alike of the emoji_bkg plate (exact x .15rem, y .13rem, 2.82×1.99rem) */
+.ewheel__panel::before {
+  content: '';
+  position: absolute;
+  left: .15rem;
+  top: .13rem;
+  width: 2.82rem;
+  height: 1.99rem;
+  border-radius: .07rem;
+  background:
+    radial-gradient(95% 65% at 50% 0%, rgba(70, 224, 180, .1), transparent 68%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .012) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, rgba(20, 28, 25, .93), rgba(10, 15, 13, .96));
+  box-shadow:
+    0 .1rem .32rem rgba(0, 0, 0, .62),
+    0 0 .24rem rgba(26, 251, 185, .1),
+    inset 0 1px 0 rgba(100, 247, 206, .32),
+    inset 0 0 0 1px rgba(102, 152, 134, .28);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  backdrop-filter: blur(12px) saturate(135%);
+}
+.ewheel__panel.has-sprite { background: var(--ewheel-bg) center / 100% 100% no-repeat; }
+.ewheel__panel.has-sprite::before { content: none; }
+
+.ewheel__viewport {
+  position: absolute;
+  left: .205rem;
+  top: .19rem;
+  width: 2.71rem;
+  height: 1.78rem;
+  overflow: hidden;
+  touch-action: pan-y;
+  cursor: grab;
+}
+.ewheel__viewport:active { cursor: grabbing; }
+
+.ewheel__page {
+  display: grid;
+  grid-template-columns: repeat(3, .85rem);
+  grid-auto-rows: .85rem;
+  gap: .08rem;
+  justify-content: space-between;
+  align-content: start;
+  height: 100%;
+  animation: emo-page-in 180ms var(--ease-out);
+  will-change: transform;
+}
+.ewheel__page.is-from-right { animation-name: emo-page-from-right; }
+.ewheel__page.is-from-left { animation-name: emo-page-from-left; }
+.ewheel__page.is-dragging { animation: none; transition: none; opacity: .92; }
+
+/* ---- emote grid cells (exact .85×.85rem box) ------------------------------------------------ */
+.ewheel__item {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: .85rem;
+  height: .85rem;
+  padding: .07rem;
+  margin: 0;
+  box-sizing: border-box;
+  background-color: rgba(255, 255, 255, .085);
+  background-image:
+    radial-gradient(85% 85% at 50% 22%, rgba(255, 255, 255, .1), transparent 72%);
+  border: 0;
+  border-radius: .08rem;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 1px rgba(102, 152, 134, .22);
+  color: inherit;
+  font-size: 0;
+  flex-direction: initial;
+  gap: 0;
+  transition: background-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out),
+    filter var(--t-fast) var(--ease-out), transform 95ms var(--ease-out);
+}
+.ewheel__panel.has-cell .ewheel__item {
+  background: var(--ewheel-cell) center / 100% 100% no-repeat;
+  border-radius: 0;
+  box-shadow: none;
+}
+.ewheel__item:hover:not(:disabled) {
+  background-color: rgba(70, 224, 180, .18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .28),
+    inset 0 0 0 1px rgba(100, 247, 206, .62),
+    0 0 .14rem rgba(26, 251, 185, .28);
+  filter: brightness(1.12);
+  transform: none;
+}
+/* the official cell is a rounded plate with transparent corners: brighten it, never fill its square box */
+.ewheel__panel.has-cell .ewheel__item:hover:not(:disabled) {
+  background-color: transparent;
+  box-shadow: none;
+  filter: brightness(1.34) drop-shadow(0 0 .06rem rgba(70, 224, 180, .32));
+}
+.ewheel__item:active:not(:disabled) { transform: scale(.9); }
+.ewheel__item:focus-visible { outline: 2px solid var(--mint-400); outline-offset: 1px; }
+.ewheel__item:disabled { opacity: .45; cursor: var(--sp-cursor-default, default); }
+
+/* ---- pager: ‹ dots › in the strip under the cells (exact coordinates) ----------------------- */
+.ewheel__dots {
+  position: absolute;
+  left: .15rem;
+  width: 2.82rem;
+  top: 1.99rem;
+  height: .12rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .1rem;
+}
+.ewheel__dot {
+  position: relative;
+  width: .11rem;
+  height: .12rem;
+  padding: 0;
+  border: 0;
+  border-radius: .02rem;
+  background: rgba(198, 209, 205, .28);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08);
+  transition: background-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out),
+    transform var(--t-fast) var(--ease-out);
+}
+.ewheel__dot:hover {
+  background: rgba(100, 247, 206, .62);
+}
+.ewheel__dot.is-on {
+  background: var(--mint-400);
+  box-shadow: 0 0 .09rem rgba(26, 251, 185, .78), 0 0 .02rem #fff;
+  transform: scale(1.14);
+}
+.ewheel__panel.has-sprite .ewheel__dot.is-on {
+  background: #fff;
+  box-shadow: 0 0 .08rem rgba(255, 255, 255, .65);
+}
+.ewheel__dot::before {
+  content: '';
+  position: absolute;
+  inset: -.05rem -.05rem;
+} /* bigger hit area; devices.css extends it on .sp-coarse */
+
+.ewheel__nav {
+  position: absolute;
+  top: 1.94rem;
+  width: .26rem;
+  height: .22rem;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  z-index: 1;
+  background: none;
+  border: 0;
+  color: rgba(198, 209, 205, .68);
+  transition: color var(--t-fast) var(--ease-out), filter var(--t-fast) var(--ease-out),
+    opacity var(--t-fast) var(--ease-out);
+}
+.ewheel__nav .icon { width: .18rem; height: .18rem; }
+.ewheel__nav.is-prev { left: .7rem; }
+.ewheel__nav.is-next { right: .7rem; }
+.ewheel__nav:hover:not(:disabled) {
+  color: var(--mint-400);
+  filter: drop-shadow(0 0 .07rem rgba(26, 251, 185, .6));
+}
+.ewheel__panel.has-sprite .ewheel__nav:hover:not(:disabled) {
+  color: #fff;
+  filter: drop-shadow(0 0 .06rem rgba(255, 255, 255, .5));
+}
+.ewheel__nav:disabled { opacity: .18; cursor: var(--sp-cursor-default, default); }
+
+/* ---- bubble beside the sender's avatar (picture only, exact 1.08×.97rem) -------------------- */
+/* emoji_bubble_bkg is 108×97: plate x 22–97, y 8–85, tail tip at x 9, y ≈ 46 (pointing left). */
+.ebubble {
+  --ebubble-ttl: 3000ms;
+  --ebubble-age: 0ms; /* set inline for a bubble mounted after its emote arrived: resume timeline */
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 1.08rem;
+  height: .97rem;
+  max-width: none;
+  padding: 0;
+  background: none;
+  border: 0;
+  clip-path: none;
+  color: inherit;
+  font-size: 0;
+  white-space: normal;
+  filter: none;
+  transform-origin: .09rem 47%;
+  animation: emo-bubble-pop 250ms var(--ease-out) calc(0ms - var(--ebubble-age)) both,
+    emo-bubble-out 300ms var(--ease-in-out) calc(var(--ebubble-ttl) - 300ms - var(--ebubble-age)) forwards;
+  pointer-events: none;
+  z-index: 3;
+}
+/* PRTS frosted bubble look-alike of emoji_bubble_bkg: dark rounded square + tail */
+.ebubble::before {
+  content: '';
+  position: absolute;
+  left: .22rem;
+  top: .08rem;
+  width: .76rem;
+  height: .78rem;
+  border-radius: .08rem;
+  background:
+    radial-gradient(90% 80% at 50% 15%, rgba(70, 224, 180, .14), transparent 70%),
+    linear-gradient(180deg, rgba(22, 31, 28, .92), rgba(11, 16, 14, .95));
+  box-shadow:
+    0 .04rem .14rem rgba(0, 0, 0, .55),
+    0 0 .12rem rgba(26, 251, 185, .14),
+    inset 0 1px 0 rgba(255, 255, 255, .14),
+    inset 0 0 0 1px rgba(70, 224, 180, .34);
+}
+.ebubble::after {
+  content: '';
+  position: absolute;
+  left: .09rem;
+  top: calc(47% - .08rem);
+  width: .14rem;
+  height: .16rem;
+  background: rgba(16, 24, 21, .94);
+  clip-path: polygon(100% 0, 0 50%, 100% 100%);
+  filter: drop-shadow(-1px 0 0 rgba(70, 224, 180, .38));
+}
+.ebubble.has-sprite { background: var(--ebubble-bg) center / 100% 100% no-repeat; }
+.ebubble.has-sprite::before,
+.ebubble.has-sprite::after { content: none; }
+
+/* in the team panel the bubble is anchored beside the row (placement: screens/game.css .team__bubble) */
+.ebubble.team__bubble { position: absolute; }
+.ebubble__icon {
+  position: absolute;
+  left: .26rem;
+  top: .12rem;
+  width: .68rem;
+  height: .70rem;
+  display: grid;
+  place-items: center;
+}
+.ebubble .eart { width: 100%; height: 100%; }
+
+@keyframes emo-panel-in {
+  from { opacity: 0; transform: translateY(.06rem) scale(.955); }
+}
+@keyframes emo-page-in { from { opacity: 0; } }
+@keyframes emo-page-from-right { from { opacity: .2; transform: translateX(45%); } }
+@keyframes emo-page-from-left { from { opacity: .2; transform: translateX(-45%); } }
+@keyframes emo-bubble-pop {
+  0% { opacity: 0; scale: .35; }
+  62% { opacity: 1; scale: 1.09; }
+  100% { opacity: 1; scale: 1; }
+}
+@keyframes emo-bubble-out { to { opacity: 0; scale: .92; } }
+
+@media (pointer: coarse) {
+  .ewheel__btn.has-sprite { --ewb-w: max(1.51rem, 32px, calc(96px * var(--sp-ui, 1))); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ewheel__panel, .ewheel__page, .ewheel__page.is-from-right, .ewheel__page.is-from-left { animation: none; }
+  .ebubble { animation: emo-bubble-out 1ms linear calc(var(--ebubble-ttl) - 1ms - var(--ebubble-age)) forwards; }
+}

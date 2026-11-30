@@ -4,7 +4,7 @@
 //   * Session objects (playerId, secret reconnect token, name, bound socket, connection state) and the
 //     SessionRegistry that resolves reconnect tokens and expires sessions after the reconnect window (10 min; the
 //     lobby may extend it per session via `session.resumeWindowMs` — a solo run: 24 h, see server/lobby.js).
-//   * Per-connection pipeline: token-bucket rate limit (40 msg/s) → JSON/negotiated wire decode → schema validation
+//   * Per-connection pipeline: token-bucket rate limit (40 msg/s) → JSON decode → schema validation
 //     (shared/protocol.js) → `hello`/`ping` handling → dispatch to the lobby handler → `ok`/`error`
 //     reply echoing the request id (`rid`). Intents whose answer is a large state resend (`g.watch` →
 //     m.field) also draw from a second, much smaller bucket (2/s, burst 6), so one socket cannot turn
@@ -32,24 +32,22 @@
 //   welcomeInfo() → object (optional)      extra fields of every `welcome` (never one of its own keys): the lobby's
 //                                          `diyKitted` (0.2.0 自选编队 — which operators a DIY slot may field) and
 //                                          `content` ({ vanilla: <cs> }, the server's content hash — DESIGN §32)
-//   onMessage(session, msg) → { ok: true, reply?: object } | { error: ERR code, detail?: string } | undefined — or a
-//                                          Promise of one (a room whose match runs in a match host worker, DESIGN §32.6:
-//                                          the reply goes out when it settles; a rejection is INTERNAL)
+//   onMessage(session, msg) → { ok: true } | { error: ERR code, detail?: string } | undefined — or a Promise of one
+//                                          (a room whose match runs in a match host worker, DESIGN §32.6: the reply
+//                                          goes out when it settles; a rejection is INTERNAL)
 //   routeGame(session, msg) → same (optional): client-side combat reports `b.progress` / `b.result` (DESIGN §14) go
 //                                          straight to the running match through it; without it they reach onMessage
 //   onDisconnect(session)                  the session's socket closed (session kept for the reconnect window)
 //   onExpire(session)                      the session was purged (disconnected longer than the window)
 
-import { prepareStateFrame, negotiateStateDelta, resetStateDelta, setStateDeltaRoom, stateDeltaVersion, DELTA_KINDS } from './stateTransport.js';
+import { prepareStateFrame, negotiateStateDelta, resetStateDelta, setStateDeltaRoom } from './stateTransport.js';
 import { randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
 import { C2S, validateC2S } from '../shared/protocol.js';
 import { ERR, ERR_TEXT, NAME_MAX_LEN, PROTOCOL_VERSION } from '../shared/constants.js';
-import { WIRE_VERSION, encodeWire, decodeWire } from '../shared/wireCodec.js';
 
 /** Tunables (all overridable through the Network / SessionRegistry constructors). */
 export const NET_DEFAULTS = Object.freeze({
-  compactWire: process.env.SP_COMPACT_WIRE !== '0',
   ratePerSec: 40,               // token bucket refill rate
   rateBurst: 40,                // token bucket capacity
   abuseDropsPerSec: 400,        // rate-limited messages within one second before the socket is closed (1008)
@@ -71,7 +69,7 @@ export const NET_DEFAULTS = Object.freeze({
  * Intents that also draw from the per-connection heavy bucket: g.watch (its reply is a large state resend, m.field),
  * room.loadout (a ≤ 160-entry map and ≤ 256 operator settings validated against the game data; the client debounces its
  * edits), room.ownership
- * (a ≤ 160-id list, the same way), room.diy (≤ 8 自选 picks checked against the data, the same way), room.spectate
+ * (a ≤ 160-id list, the same way), room.diy (≤ 12 自选 picks checked against the data, the same way), room.spectate
  * (taking a spectator seat in a running match resends its state like a watcher's g.watch — server/lobby.js spectate) and
  * room.setPlugins (a new visual set: every member downloads its art manifest — server/plugins/visualSet.js).
  * room.skins (docs/SKINS.md) is a small `{ [charId]: skinId }` map, sent on every edit of the appearance; a changed map
@@ -82,7 +80,7 @@ export const NET_DEFAULTS = Object.freeze({
  * room.proposeVersion (DESIGN §35.23) stays host-proposed: an accepted proposal by a lone human switches the room's
  * version — every page then downloads that version's data.
  */
-export const HEAVY_TYPES = new Set(['g.watch', 'room.loadout', 'room.ownership', 'room.diy', 'room.spectate', 'room.setPlugins', 'room.skins', 'room.card', 'room.rerollSetup', 'room.proposeVersion', 'state.resync', 'lobby.watch']);
+export const HEAVY_TYPES = new Set(['g.watch', 'room.loadout', 'room.ownership', 'room.diy', 'room.spectate', 'room.setPlugins', 'plugins.preview', 'room.skins', 'room.card', 'room.rerollSetup', 'room.proposeVersion', 'state.resync']);
 
 /** Close codes (see header). */
 export const CLOSE = Object.freeze({ REPLACED: 4001, HELLO_TIMEOUT: 4002, POLICY: 1008, SHUTDOWN: 1001 });
@@ -98,17 +96,15 @@ const noopLog = { info() {}, warn() {}, error() {}, debug() {} };
 /** One logical player identity; survives socket reconnects for the reconnect window. */
 export class Session {
   /**
-   * @param {{ playerId: string, token: string, name: string, now?: number, accountId?: string|null }} init
+   * @param {{ playerId: string, token: string, name: string, now?: number }} init
    */
-  constructor({ playerId, token, name, now = Date.now(), accountId = null }) {
+  constructor({ playerId, token, name, now = Date.now() }) {
     /** @type {string} public id, shared with other players */
     this.playerId = playerId;
     /** @type {string} secret 128-bit hex reconnect token (only ever sent to its owner) */
     this.token = token;
     /** @type {string} sanitized nickname */
     this.name = name;
-    /** @type {string|null} authenticated account owner */
-    this.accountId = accountId;
     /** @type {import('ws').WebSocket | null} currently bound socket */
     this.ws = null;
     /** @type {boolean} */
@@ -167,11 +163,9 @@ export class SessionRegistry {
     this.now = now;
     /** @type {Map<string, Session>} */ this.byPlayerId = new Map();
     /** @type {Map<string, Session>} */ this.byTokenMap = new Map();
-    /** @type {Map<string, Session>} */ this.byAccountId = new Map();
   }
 
   get size() { return this.byPlayerId.size; }
-  byAccount(accountId) { return this.byAccountId.get(accountId) || null; }
 
   /**
    * Create a new session with a fresh playerId and token. Evicts the oldest idle (disconnected, roomless)
@@ -179,25 +173,24 @@ export class SessionRegistry {
    * @param {string} name
    * @returns {Session | null}
    */
-  create(name, accountId = null) {
+  create(name) {
     if (this.byPlayerId.size >= this.maxSessions && !this.evictOne()) return null;
     let playerId;
     do playerId = 'p_' + randomBytes(5).toString('hex'); while (this.byPlayerId.has(playerId));
     let token;
     do token = newToken(); while (this.byTokenMap.has(token));
-    const s = new Session({ playerId, token, name, now: this.now(), accountId });
+    const s = new Session({ playerId, token, name, now: this.now() });
     this.byPlayerId.set(playerId, s);
     this.byTokenMap.set(token, s);
-    if (accountId) this.byAccountId.set(accountId, s);
     return s;
   }
 
   /** @param {unknown} token @returns {Session | null} a live (non-expired) session for this token */
-  byToken(token, { allowExpired = () => false } = {}) {
+  byToken(token) {
     if (typeof token !== 'string' || token.length === 0) return null;
     const s = this.byTokenMap.get(token);
     if (!s) return null;
-    if (this.isExpired(s, this.now()) && !allowExpired(s)) return null;
+    if (this.isExpired(s, this.now())) return null;
     return s;
   }
 
@@ -208,7 +201,6 @@ export class SessionRegistry {
   remove(s) {
     if (this.byPlayerId.get(s.playerId) === s) this.byPlayerId.delete(s.playerId);
     if (this.byTokenMap.get(s.token) === s) this.byTokenMap.delete(s.token);
-    if (s.accountId && this.byAccountId.get(s.accountId) === s) this.byAccountId.delete(s.accountId);
   }
 
   /**
@@ -293,36 +285,6 @@ export function encode(msg) {
 }
 
 const onSendDone = (err) => { void err; }; // errors surface through the socket's 'error'/'close' events
-// A transport capability belongs to the physical socket, never the room/session that survives reconnects.
-const wireVersions = new WeakMap();
-// Frozen matches retain their socket even if an old queue is already full. Do not grow that queue;
-// resync/recovery supplies state later. Ordinary operation retains the existing hard-buffer guard.
-const emergencySockets = new WeakSet();
-
-export const wireVersionOf = (ws) => ws ? wireVersions.get(ws) || 0 : 0;
-const setWireVersion = (ws, version) => wireVersions.set(ws, version);
-
-/** Encode JSON once per broadcast; compact JSON is generated lazily once, shared with every v1 recipient. */
-export function prepareMessage(msg) {
-  const json = encode(msg);
-  let compact;
-  return {
-    json,
-    get compact() {
-      if (compact === undefined) {
-        try { compact = JSON.stringify(encodeWire(JSON.parse(json), 's2c')); }
-        catch { compact = json; } // Preserve the existing readable protocol if a future shape is not representable.
-      }
-      return compact;
-    },
-  };
-}
-
-/** A prepared broadcast is immutable JSON text; compression contexts remain per socket in ws. */
-export function sendPrepared(ws, frame, opts) {
-  if (!frame || frame.json == null) return false;
-  return queueRaw(ws, wireVersionOf(ws) === WIRE_VERSION ? frame.compact : frame.json, opts);
-}
 
 /**
  * Send an already-encoded frame. Skips when the socket is not OPEN, when `droppable` and the socket is
@@ -332,27 +294,11 @@ export function sendPrepared(ws, frame, opts) {
  * @param {{ droppable?: boolean }} [opts]
  * @returns {boolean} true when the frame was queued
  */
-export function sendRaw(ws, data, { droppable = false, compact = null } = {}) {
-  // Stored end-of-match frames and lobby summaries use legacy JSON; replay through the same negotiated boundary.
-  if (wireVersionOf(ws) === WIRE_VERSION && typeof data === 'string') {
-    // `compact` is the wire form encoded once for the whole broadcast; without it the frame is re-encoded here,
-    // once per connection — a hundred times the JSON parse and wire encoding for the same frame.
-    if (compact != null) data = compact;
-    else {
-      try { data = JSON.stringify(encodeWire(JSON.parse(data), 's2c')); } catch { /* legacy fallback */ }
-    }
-  }
-  return queueRaw(ws, data, { droppable });
-}
-
-function queueRaw(ws, data, { droppable = false } = {}) {
+export function sendRaw(ws, data, { droppable = false } = {}) {
   if (!ws || ws.readyState !== WS_OPEN || typeof data !== 'string') return false;
   try {
     const queued = ws.bufferedAmount;
-    if (queued > NET_DEFAULTS.hardBufferBytes) {
-      if (!emergencySockets.has(ws)) ws.terminate();
-      return false;
-    }
+    if (queued > NET_DEFAULTS.hardBufferBytes) { ws.terminate(); return false; }
     if (droppable && queued > NET_DEFAULTS.snapDropBytes) return false;
     ws.send(data, onSendDone);
     return true;
@@ -371,25 +317,17 @@ export const isDroppable = (msg) => !!msg && msg.t === 'b.snap';
  * @param {string | null} [encoded] bytes a caller already produced; must be this message when it is a state kind
  * @returns {boolean}
  */
-export function send(ws, msg, encoded = null, prepared = null) {
+export function send(ws, msg, encoded = null) {
+  const bytes = encoded == null ? encode(msg) : encoded;
+  if (bytes == null) return false;
   // state kinds go through the delta transport: it owns the per-connection baseline, so commit() only runs after the
   // frame was really queued (a dropped or terminated socket must not advance it).
-  const bytes = encoded ?? prepared?.json ?? encode(msg);
-  if (bytes == null) return false;
   const frame = prepareStateFrame(ws, msg, bytes);
-  if (!frame.usable) {
-    // Pre-encoded bytes that are not a JSON object cannot be a baseline: fall back to the full frame encoded here.
-    const data = wireVersionOf(ws) === WIRE_VERSION && prepared?.compact ? prepared.compact : encode(msg);
-    if (data == null) return false;
-    return queueRaw(ws, data, { droppable: isDroppable(msg) });
-  }
-  // The delta transport replaces the frame with its own m.state frame (JSON, not the wire form): that one goes out as
-  // it is. Every other frame goes out as the compact form the broadcast encoded once for all its recipients.
-  const delta = stateDeltaVersion(ws) !== undefined && DELTA_KINDS.has(msg?.t);
-  const data = delta ? frame.data
-    : (wireVersionOf(ws) === WIRE_VERSION && prepared?.compact ? prepared.compact : frame.data);
-  const ok = queueRaw(ws, data, { droppable: isDroppable(msg) });
-  if (ok) frame.commit();
+  // Pre-encoded bytes that are not a JSON object cannot be a baseline: fall back to the full frame encoded here.
+  const data = frame.usable ? frame.data : encode(msg);
+  if (data == null) return false;
+  const ok = sendRaw(ws, data, { droppable: isDroppable(msg) });
+  if (ok && frame.usable) frame.commit();
   return ok;
 }
 
@@ -399,10 +337,10 @@ export function send(ws, msg, encoded = null, prepared = null) {
  * @param {object} msg
  * @returns {boolean}
  */
-export function sendSession(session, msg, encoded = null, prepared = null) {
+export function sendSession(session, msg, encoded = null) {
   if (!session || !session.connected) return false;
   setStateDeltaRoom(session.ws, session.roomCode ?? null);
-  return send(session.ws, msg, encoded, prepared);
+  return send(session.ws, msg, encoded);
 }
 
 /** @param {unknown} rid */
@@ -575,8 +513,6 @@ class Connection {
     this.key = addr.key;
     this.openedAt = now;
     this.alive = true;
-    this.pendingPingAt = null;
-    this.pongRttMs = 0;
     /** @type {Session | null} */
     this.session = null;
     this.bucket = new TokenBucket(opts.ratePerSec, opts.rateBurst, now);
@@ -608,19 +544,17 @@ export class Network {
    *   options?: Partial<typeof NET_DEFAULTS>,
    * }} opts
    */
-  constructor({ registry, handler, log = noopLog, now = Date.now, options = {}, accounts = null }) {
+  constructor({ registry, handler, log = noopLog, now = Date.now, options = {} }) {
     this.registry = registry;
     this.handler = handler;
     this.log = log;
     this.now = now;
     this.opts = { ...NET_DEFAULTS, ...options };
-    this.accounts = accounts;
     /** @type {Map<import('ws').WebSocket, Connection>} */
     this.conns = new Map();
     /** @type {Map<string, number>} open sockets per client network key */
     this.connsPerKey = new Map();
     this.closed = false;
-    this.emergency = { active: false, reason: null, since: 0, retryAt: 0 };
     this.heartbeatTimer = setInterval(() => this.heartbeat(), this.opts.heartbeatMs);
     this.heartbeatTimer.unref?.();
     const sweepMs = Math.max(20, Math.min(15_000, Math.floor(this.opts.reconnectWindowMs / 4)));
@@ -638,51 +572,6 @@ export class Network {
       if (conn.session?.connected && conn.session.ws === conn.ws) n++;
     }
     return n;
-  }
-
-  /** A tiny non-droppable notice goes before match resyncs; never disconnect existing players. */
-  setEmergency(state) {
-    const previous = this.emergency;
-    const active = !!state.active;
-    this.emergency = { active, reason: active ? state.reason || 'bandwidth' : null,
-      since: active ? state.startedAt || state.since || this.now() : 0,
-      retryAt: active ? state.retryAt || 0 : 0 };
-    if (previous.active && !active) {
-      // The reconnect window must not expire merely because the server froze the match.
-      const now = this.now();
-      for (const session of this.registry.all()) {
-        if (!session.connected && session.disconnectedAt != null && this.handler.allowEmergencyResume?.(session)) {
-          session.disconnectedAt += Math.max(0, now - Math.max(previous.since, session.disconnectedAt));
-        }
-      }
-    }
-    const frame = prepareMessage({ t: 'm.emergency', ...this.emergency });
-    for (const [ws, conn] of this.conns) {
-      if (active && conn.session && this.handler.allowEmergencyResume?.(conn.session)) emergencySockets.add(ws);
-      else emergencySockets.delete(ws);
-      if (!conn.closing) sendPrepared(ws, frame);
-    }
-  }
-
-  /** Only gameplay connections corroborate a slow downloader; a slow visitor cannot freeze other matches. */
-  congestion() {
-    let congestedConnections = 0; let maxBufferedBytes = 0; let delayedHeartbeats = 0;
-    let activeConnections = 0;
-    const activeNetworks = new Set(); const congestedNetworks = new Set(); const delayedNetworks = new Set();
-    const now = this.now();
-    for (const [ws, conn] of this.conns) {
-      if (conn.closing || !conn.session || !this.handler.roomOf?.(conn.session)?.match) continue;
-      activeConnections++;
-      const key = conn.key || conn.session.playerId;
-      activeNetworks.add(key);
-      const bytes = Number(ws.bufferedAmount) || 0;
-      maxBufferedBytes = Math.max(maxBufferedBytes, bytes);
-      if (bytes >= 64 * 1024) { congestedConnections++; congestedNetworks.add(key); }
-      if (conn.pendingPingAt != null && now - conn.pendingPingAt > 3000) { delayedHeartbeats++; delayedNetworks.add(key); }
-    }
-    return { activeConnections, activeNetworks: activeNetworks.size, congestedConnections,
-      congestedNetworks: congestedNetworks.size, delayedHeartbeats, delayedNetworks: delayedNetworks.size,
-      impairedNetworks: new Set([...congestedNetworks, ...delayedNetworks]).size, maxBufferedBytes };
   }
 
   /**
@@ -712,13 +601,7 @@ export class Network {
     ws.on('message', (data, isBinary) => {
       try { this.onFrame(conn, data, isBinary); } catch (e) { this.log.error('[net] frame handler crashed', e); }
     });
-    ws.on('pong', () => {
-      const now = this.now();
-      conn.alive = true;
-      if (conn.pendingPingAt != null) conn.pongRttMs = Math.max(0, now - conn.pendingPingAt);
-      conn.pendingPingAt = null;
-      if (conn.session && conn.session.ws === ws) conn.session.lastSeen = now;
-    });
+    ws.on('pong', () => { conn.alive = true; if (conn.session && conn.session.ws === ws) conn.session.lastSeen = this.now(); });
     ws.on('error', (e) => { this.log.debug?.('[net] socket error', e?.code || e?.message); });
     ws.on('close', () => { try { this.onClose(conn); } catch (e) { this.log.error('[net] close handler crashed', e); } });
   }
@@ -742,19 +625,13 @@ export class Network {
         conn.close(CLOSE.POLICY, 'rate limit');
         return;
       }
-      this.reply(conn, errorMsg(ERR.RATE, peekRid(data, isBinary, wireVersionOf(conn.ws))));
+      this.reply(conn, errorMsg(ERR.RATE, peekRid(data, isBinary)));
       return;
     }
 
     if (isBinary) { this.reply(conn, errorMsg(ERR.BAD_MSG, undefined, 'binary frame')); return; }
     let msg;
-    try {
-      msg = JSON.parse(data.toString('utf8'));
-      if (Array.isArray(msg)) {
-        if (wireVersionOf(conn.ws) !== WIRE_VERSION) throw new Error('wire not negotiated');
-        msg = decodeWire(msg, 'c2s');
-      }
-    } catch { this.reply(conn, errorMsg(ERR.BAD_MSG, undefined, 'invalid json or compact wire')); return; }
+    try { msg = JSON.parse(data.toString('utf8')); } catch { this.reply(conn, errorMsg(ERR.BAD_MSG, undefined, 'invalid json')); return; }
     const rid = msg && typeof msg === 'object' ? msg.rid : undefined;
     // Own-property check first: validateC2S alone would accept inherited keys like "constructor".
     if (!msg || typeof msg !== 'object' || Array.isArray(msg) || typeof msg.t !== 'string' || !Object.hasOwn(C2S, msg.t)) {
@@ -771,12 +648,9 @@ export class Network {
       this.reply(conn, pong);
       return;
     }
-    if (msg.t === 'hello') { void this.onHelloMsg(conn, msg, now).catch((e) => { this.log.error('[net] hello failed', e); this.reply(conn, errorMsg(ERR.INTERNAL, rid)); }); return; }
+    if (msg.t === 'hello') { this.onHelloMsg(conn, msg, now); return; }
     if (!conn.session) { this.reply(conn, errorMsg(ERR.BAD_MSG, rid, 'hello required')); return; }
-    // Lobby presence is a small summary and unsubscription is cleanup; only an opened paged directory
-    // consumes the heavy-response budget. This keeps a rapid close/route change from leaving a stale watcher.
-    const heavy = HEAVY_TYPES.has(msg.t) && !(msg.t === 'lobby.watch' && (!msg.on || !msg.list));
-    if (heavy && !conn.heavy.take(now)) { this.reply(conn, errorMsg(ERR.RATE, rid, `${msg.t} too often`)); return; }
+    if (HEAVY_TYPES.has(msg.t) && !conn.heavy.take(now)) { this.reply(conn, errorMsg(ERR.RATE, rid, `${msg.t} too often`)); return; }
 
     // A client that missed a delta asks for a full frame (shared/stateDelta.js StateReceiver). Dropping the baseline is
     // the point: the next frame of every state channel is then a full one, which is what restores the client. The state
@@ -823,11 +697,11 @@ export class Network {
       // surface as an error toast in the browser)
       if (msg.t === 'b.progress' && !validRid(rid)) return;
       this.reply(conn, errorMsg(isErrCode(res.error) ? res.error : ERR.INTERNAL, rid, res.detail));
-    } else if (validRid(rid)) this.reply(conn, res?.reply ? { ...res.reply, rid } : { t: 'ok', rid });
+    } else if (validRid(rid)) this.reply(conn, res && typeof res === 'object' && res.reply && typeof res.reply === 'object' ? { ...res.reply, t: 'ok', rid } : { t: 'ok', rid });
   }
 
   /** @param {Connection} conn @param {any} msg @param {number} now */
-  async onHelloMsg(conn, msg, now) {
+  onHelloMsg(conn, msg, now) {
     const rid = msg.rid;
     if (msg.version != null && msg.version !== PROTOCOL_VERSION) {
       this.reply(conn, errorMsg(ERR.BAD_MSG, rid, `version mismatch: server ${PROTOCOL_VERSION}`));
@@ -836,29 +710,13 @@ export class Network {
     const name = sanitizeName(msg.name);
     if (!name) { this.reply(conn, errorMsg(ERR.BAD_MSG, rid, 'bad field name')); return; }
 
-    let account = null;
-    if (msg.accountToken) {
-      account = await this.accounts?.authenticate(msg.accountToken);
-      if (!account) { this.reply(conn, errorMsg(ERR.BAD_MSG, rid, 'invalid account credentials')); return; }
-    }
     let session = conn.session;
     let resumed = false;
     const repeat = !!session;
     if (!session) {
-      session = account ? this.registry.byAccount(account.id) : msg.token ? this.registry.byToken(msg.token, { allowExpired: (s) =>
-        this.emergency.active && !!this.handler.allowEmergencyResume?.(s) }) : null;
-      if (session && this.registry.isExpired(session, this.now())
-        && !(this.emergency.active && this.handler.allowEmergencyResume?.(session))) session = null;
-      // Upgrade cannot identify a resume token. Reject before allocating/replacing any identity,
-      // while preserving running matches' original members' authenticated reconnects.
-      if (this.emergency.active && (!session || !this.handler.allowEmergencyResume?.(session))) {
-        this.reply(conn, { t: 'm.emergency', ...this.emergency });
-        this.reply(conn, errorMsg(ERR.SERVER_EMERGENCY, rid));
-        conn.close(CLOSE.POLICY, 'bandwidth emergency');
-        return;
-      }
+      session = msg.token ? this.registry.byToken(msg.token) : null;
       if (session) {
-        if (!account && session.connected && session.ws && session.ws !== conn.ws
+        if (session.connected && session.ws && session.ws !== conn.ws
           && (msg.noReplace || (Number.isFinite(msg.claimAt) && session.claimAt != null && msg.claimAt > session.claimAt))) {
           this.reply(conn, errorMsg(ERR.SESSION_IN_USE, rid));
           return;
@@ -886,14 +744,7 @@ export class Network {
       session.claimAt = Number.isFinite(msg.claimAt) ? msg.claimAt : null;
       session.disconnectedAt = null;
     }
-    if (account) {
-      session.accountId = account.id;
-      session.name = account.username;
-      session.skins = account.skins || session.skins;
-      session.saveSkins = (skins) => this.accounts.setSkins(account.id, skins);
-      this.registry.byAccountId.set(account.id, session);
-    }
-    session.name = account?.username || name;
+    session.name = name;
     session.lastSeen = now;
     session.addr = conn.ip;
     session.limitKey = conn.key;
@@ -901,20 +752,12 @@ export class Network {
     // baseline it already has, a client that never names one (or names an unknown version) keeps getting plain frames.
     negotiateStateDelta(conn.ws, msg.delta);
 
-    // 带宽紧急保护（我们的分支）：客户端需要知道当前状态，才能暂停下载并提示玩家。
-    if (this.emergency.active && this.handler.allowEmergencyResume?.(session)) emergencySockets.add(conn.ws);
-
     let extra = null;
     try { extra = this.handler.welcomeInfo?.() ?? null; } catch (e) { this.log.error('[net] welcomeInfo crashed', e); }
-    const welcome = { ...(extra && typeof extra === 'object' ? extra : null), ...(account ? { accountSkins: account.skins || {} } : null), t: 'welcome', playerId: session.playerId, token: session.token, name: session.name, serverNow: now, version: PROTOCOL_VERSION, resumed, emergency: this.emergency };
+    const welcome = { ...(extra && typeof extra === 'object' ? extra : null), t: 'welcome', playerId: session.playerId, token: session.token, name: session.name, serverNow: now, version: PROTOCOL_VERSION, resumed };
     if (session.aiTakeoverFrom) { welcome.takeoverFrom = session.aiTakeoverFrom; session.aiTakeoverFrom = null; }
     if (validRid(rid)) welcome.rid = rid;
-    // Repeated hello may renegotiate too. The acknowledgement is always readable JSON and precedes all pushes.
-    // 紧凑线路编码（shared/wireCodec.js）：客户端在 hello 里报上它能解的版本，服务端确认后才套用。
-    const wire = this.opts.compactWire && msg.wire === WIRE_VERSION ? WIRE_VERSION : 0;
-    if (wire) welcome.wire = wire;
-    setWireVersion(conn.ws, wire);
-    queueRaw(conn.ws, encode(welcome));
+    this.reply(conn, welcome);
     try {
       this.handler.onHello?.(session, { resumed, repeat });
     } catch (e) {
@@ -980,6 +823,7 @@ export class Network {
       if (++seen % 128 === 0) await new Promise((resolve) => setImmediate(resolve));
     }
   }
+
   /** The per-connection step of a heartbeat (unchanged behaviour: hello timeout, dead-socket terminate, ping). */
   _heartbeatConn(conn, now) {
     try {
@@ -993,16 +837,8 @@ export class Network {
         conn.close(CLOSE.HELLO_TIMEOUT, 'hello timeout');
         return;
       }
-      // 带宽紧急保护期间：不因未应答而断开（保护会冻结对局），并保留最早未应答的 ping 作为恢复证据。
-      // this.emergency 在没有经过构造函数的对象上（如直接用 Network.prototype 的单元测试）可能不存在。
-      const emergency = this.emergency?.active === true;
-      if (!conn.alive && !(emergency && conn.session && this.handler.allowEmergencyResume?.(conn.session))) {
-        conn.ws.terminate(); return;
-      }
+      if (!conn.alive) { conn.ws.terminate(); return; }
       conn.alive = false;
-      // Keep the oldest unanswered heartbeat: repeated pings during protection must not
-      // give a persistently unreachable player a fresh apparently healthy recovery window.
-      conn.pendingPingAt ??= now;
       conn.ws.ping();
     } catch (e) {
       this.log.debug?.('[net] heartbeat error', e?.message);
@@ -1012,12 +848,7 @@ export class Network {
   /** Purge expired sessions and tell the handler. */
   sweep() {
     let expired;
-    try {
-      // Do not remove a frozen match's original seats while the server is refusing newcomers.
-      expired = [...this.registry.all()].filter((session) => this.registry.isExpired(session, this.now())
-        && !(this.emergency.active && this.handler.allowEmergencyResume?.(session)));
-      for (const session of expired) this.registry.remove(session);
-    } catch (e) { this.log.error('[net] sweep crashed', e); return; }
+    try { expired = this.registry.sweep(this.now()); } catch (e) { this.log.error('[net] sweep crashed', e); return; }
     for (const s of expired) {
       try { this.handler.onExpire?.(s); } catch (e) { this.log.error('[net] onExpire crashed', e); }
     }
@@ -1041,11 +872,10 @@ export class Network {
 }
 
 /** Best-effort rid extraction for rate-limited frames (so the client's pending request resolves). */
-function peekRid(data, isBinary, wire = 0) {
+function peekRid(data, isBinary) {
   if (isBinary || !data || data.length > PEEK_RID_MAX_BYTES) return undefined;
   try {
-    const raw = JSON.parse(data.toString('utf8'));
-    const m = Array.isArray(raw) && wire === WIRE_VERSION ? decodeWire(raw, 'c2s') : raw;
+    const m = JSON.parse(data.toString('utf8'));
     return m && typeof m === 'object' ? m.rid : undefined;
   } catch {
     return undefined;

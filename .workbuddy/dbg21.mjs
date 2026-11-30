@@ -1,0 +1,12 @@
+import { makeMatch } from '../test/match/harness.js';
+const h = makeMatch({ humans: 20, difficulty: 'ABYSS', fake: true, seed: 84 });
+h.start(); h.toPrep(1); h.m.round = 11; h.m.enterSpDraft(); h.m.flush(true);
+const group = h.m.sp.groups[0];
+const pid = group.order[group.idx];
+const idx = group.cards.find((c) => group.taken[c.idx] == null).idx;
+console.log('handle(', pid, ', g.choice idx', idx, ')');
+console.log('result:', JSON.stringify(h.m.handle(pid, { t: 'g.choice', idx, draftId: h.m.sp.id, groupId: group.id })));
+console.log('players.size', h.m.players.size);
+console.log('spectators.size', h.m.spectators.size);
+console.log('keys sample:', [...h.m.players.keys()].slice(0,5));
+process.exit(0);

@@ -1,0 +1,92 @@
+- CLI notify explicitly queues a reference with UTF-8 confirmation; usage failures create nothing
+- CLI publish/list/pin/unpin persist across independent processes with clean UTF-8 output
+- CLI requires explicit Markdown input, rejects unknown/repeated arguments and never invents a publication
+0 - a socket that did not answer is terminated, and a hello-less one is closed
+03 - same script battle is bit-identical in match child and loadBrowserSim, spectator fetches no scripts
+04 - all-bot match completes with script content and meta effects in production child
+05 - P9: dropped records map distinct chess/item ids to art keys, while retained targets stay usable
+05 - trusted activate routes, immutable lobby copies and health run in a child
+06 - CLI test runs the template harness with composed data
+06 - a packaged server boots and plays a bot match while ignoring external-AI settings
+07 - a pack that drops whole gameplay records says so, and a cosmetic aimed only at those records has nothing to apply to
+1 - fetch-assets still runs as a script: --help lists --allow-shrink
+1 - stdio example is long-lived, multiplexes IDs and terminates on close
+18 - Mimic overdraw stays in the receiving fixed group, with public supply clamped until ownership leaves
+19 - bond: fresh template passes complete check and runs an unsaved trial battle
+2 - fewer connections than one chunk complete in the same tick, like the old loop
+2 - stdio failure, bounded wait and backoff: process.exit(1)
+20 - HTML pins every runtime subtree and relative ESM dependency, while keeping private/SW/assets excluded
+21 - Brotli/gzip/identity use distinct validators; HEAD, 304 and byte ranges retain exact response semantics
+22 - data-only updates change HTML and only that file URL after restart; stale/invalid hashes cannot serve new bytes
+24 - twenty concurrent first-touch Brotli downloads share stable bytes and later conditional requests
+29 - actual wildcard bind rechecks trusted and shutdown reaps the service
+3 - native script HTTP routes serve exact descriptor bytes and JavaScript MIME under site CSP
+3 - stdio failure, bounded wait and backoff: process.stdin.on("data",
+30 - 84 compact sockets in four rooms retain control/resync at 0.8 Mbps application budget plus cold HTTP
+30 - actual wildcard bind rechecks trusted-force and shutdown reaps the service
+31 - SIGTERM-catching setup hits the probe's SIGKILL ceiling, returns no set and leaves no child
+32 - doctor CLI warns when manifest files are directories
+32 - probe cache covers successes and failures but separates locks, descriptors and normalized settings
+33 - trusted activation timeout kills a SIGTERM-catching child and waits for exit
+34 - match hosts (P1c): a content set's matches in a match host of its own
+34 - trusted activation error kills a SIGTERM-catching child and waits for exit
+35 - match hosts in rooms (P1c): verification, the watchdog, crashes
+35 - production match host and an isolated browser module tree agree
+35 - trusted route timeout kills a SIGTERM-catching child and waits for exit
+36 - trusted close kills a SIGTERM-catching child and waits for exit
+37 - health JSON has a UTF-8 byte limit in both the API and parent IPC receiver
+37 - real draft success and validation failure clean before sending, and the parent leaves no draft
+38 - present tables are reused, refresh replaces only after validation, offline overrides refresh
+39 - sandbox catalogue, constrained preflight, no pin/public gate, real room needs no consent
+4 - Forge silent phases produce a cosmetic even without media and unknown fields remain skips
+4 - m.toast frames: a string stays { text }; a msg() adds msgid + params beside its Chinese text
+40 - a real pinned SIGTERM-ignoring probe leaves no grandson after trial close
+40 - native and mixed sets require consent; mode changes identity; source responses must match descriptor bytes
+41 - production SDK budget in SES disables one plugin, keeps other effects and live engine objects
+47 - concurrent imports fetch each missing table once
+49 - studio preview/import use the CLI download path and offline flag without opening a port
+5 - a match unicast reuses the encoded bytes and keeps them as the result frame
+5 - stdio failure, bounded wait and backoff: process.stdin.resume()
+50 - a restarted stdio child receives knowledge again before its next plan
+53 - advisor stdio: one hello shared by seats, one prep call per round and real IO
+53 - trial child: vanilla and plugin repeated bit for bit, real frames, changed damage, unsaved draft and bad plugin refusal
+54 - trial presets: wave, duel, and golden use engine events; invalid scenario refuses
+55 - CLI shows without writes, persists valid limit and unlimited, rejects invalid arguments before filesystem writes
+55 - malformed chunk uploads retain working skin art and PUT files
+56 - asset-cache-limit persists Mbps budgets, defaults the client to total, and restores unlimited
+56 - the isolated match host takes prep rules from the verified content set rather than create options
+57 - CLI and server share environment-selected storage and persisted values win over the initial limit
+58 - owner CLI toggles strict admission without erasing the AI ceiling and validates before writing
+59 - a prep DSL spec rewrites round-1 income inside the match host; a set with no dsl does not
+59 - eval control requires successful evaluation, not just Compartment construction
+59 - server startup applies private policy, CLI updates reach live waiting rooms, and closing stops reads
+6 - full real-sim bot match: one example stdio seat, legacy peer, offline journal replay
+6 - stdio abort cancels only that request; its late reply is ignored and the child keeps serving
+60 - SES escape corpus inside Node 22 --permission child; IPC and denied OS operations
+60 - sandbox script notice add/edit/remove keeps content identity and raw lock verification
+61 - a hashed prep spec that skipped the builder fails host boot
+61 - hashed module graph, own relative imports and SDK only; isolated compartments and detmath
+61 - trusted script notice add/edit/remove keeps content identity and raw lock verification
+62 - non-returning script is killed by 2 s watchdog; allocation bomb dies alone at heap cap
+64 - SES child boots the real Match and finishes an all-bot game without engine errors
+64 - botbench executes direct example stdio IO and reports real per-strategy outcomes
+65 - parent rejects forged IPC routes and raw traversal requests reach the original handler
+66 - matchrun executes plan example stdio IO and reports real per-strategy outcomes
+66 - raw HTTP traversal cannot intercept core health or static responses
+67 - the stdio LLM example runs through matchrun using only the loopback mock API
+7 - room content sets (P1c: gameplay plugins)
+7 - stdio timeout cancels a slow request while the child answers others, and kills a silent child
+71 - preview and dry-run leave Object.prototype unchanged on success and on a poisoned pack
+73 - add-only FX extraction retains shared metadata and old files while crawling only new units
+77 - composition resolves registrations in content order and rejects actual computed conflicts
+82 - G4: a fresh default room.state and the welcome versions list stay pinned
+88 - test join and watch require acknowledgement before any seat or private state is sent
+89 - (a) an all-AI co-op 绝境 match of 第一期下半 ends in its version host: no engine error, its version and cs
+9 - closing an exited browser releases stderr even when a helper inherited its pipe
+90 - (b) a two-seat co-op 险境 match of 第二期上半 ends
+90 - offers reach real Match options, snapshots and g.offer in process host
+90 - studio Forge import
+91 - (c) data bytes that do not hash to the version's cs: 'version-start', the version msgid; another version's match is refused
+92 - (d) a test match's journal from the host log carries its version and replays in that version's process to the same result
+94 - review: mixed rules/data retains declarations, permissions and bytes in validation, trial and save
+95 - a test room of a version plays in its host: test commands through the proxy against that version's data
