@@ -179,8 +179,9 @@
 //     checked against the room's own data (and its 自选 list). When the worker stops (a crash, the watchdog), the match
 //     ends with summary.reason 'plugin-crash' | 'plugin-hang' | 'plugin-start' and the room is back in its lobby.
 //   * Spectator seats (community report #26, owner's decision 2026-10-04 — a remake feature, the official room has none):
-//     room.spectate { code } takes one of a co-op room's MAX_SPECTATORS (2) spectator seats, in its lobby or while its
-//     match runs (▸ solo rooms: ROOM_FULL). A spectator is not a player: never in `seats`, never counted for the 1–20 players
+//     room.spectate { code } takes one of a room's MAX_SPECTATORS (2) spectator seats — co-op or solo (D036, the
+//     maintainer's decision of 2026-10-28: a solo run may be watched) — in its lobby or while its
+//     match runs. A spectator is not a player: never in `seats`, never counted for the 1–20 players
 //     or the start gate, never host, never keeps a room alive (a room whose last human leaves closes with room.closed
 //     {empty} for its spectators). It receives room.state (`spectators: [{ playerId, name, connected }]`) and every match
 //     broadcast (m.public, m.ticker, m.emote, b.pool — public data); the match registers it (opts.spectators /
@@ -1150,8 +1151,9 @@ export class Lobby {
   }
 
   /**
-   * room.spectate: one of a co-op room's MAX_SPECTATORS spectator seats, in its lobby or during its match (header). In a
-   * running match the match registers the spectator and resends what it may see (Match.addSpectator).
+   * room.spectate: one of a room's MAX_SPECTATORS spectator seats (co-op or solo, D036), in its lobby or during its
+   * match (header). In a running match the match registers the spectator and resends what it may see
+   * (Match.addSpectator).
    */
   spectate(session, { code, testAck, assetCache }) {
     const norm = String(code).trim().toUpperCase();
@@ -1169,7 +1171,6 @@ export class Lobby {
     if (cur && cur.match) return fail(ERR.ROOM_STARTED, 'leave your running match first');
     const admission = this.assetCacheAdmission(assetCache);
     if (admission) return admission;
-    if (room.mode === 'solo') return fail(ERR.ROOM_FULL, 'solo room');
     if (room.spectators.length >= MAX_SPECTATORS) return fail(ERR.ROOM_FULL, 'no free spectator seat');
     if (cur) this.removeMember(cur, session.playerId);
     room.spectators.push({ playerId: session.playerId, name: session.name, connected: session.connected });

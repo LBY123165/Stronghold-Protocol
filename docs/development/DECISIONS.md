@@ -381,3 +381,18 @@
 - 这不改上游任何文件：`downedPlate.js` 与上游副本完全一致，弹窗的触发条件、遮罩与按钮行为都保持上游语义。
 - 依据：同口径对照——`public/js/ui/downedPlate.js` 与 `Stronghold-Protocol-master/public/js/ui/downedPlate.js` 逐字相同；层级由浏览器实测（弹窗遮罩命中 `DIV.modal downm-veil`、根层入口命中自身）。
 - 入口：`public/css/match-chat.css`；回归 `test/match-chat.browser.test.js`（淘汰 + 托管场景）。
+
+## D036
+
+**生效：观战席放开到单人房——单人模拟也可以被观战。**
+
+- 背景：用户报障「升级之后观战没法用」，报错为 `ROOM_FULL`（「房间已满」）。排查确认这不是 0.3.3 合并引入的
+  回归——单人房拒绝观战从观战席功能诞生（community report #26）起就存在，且官方上游快照一致；文案与真实
+  含义（单人房不设观战席）完全对不上，才让它看起来像升级弄坏的。
+- 决策：维护者拍板放开（2026-10-28）。`room.spectate` 不再按 `mode === 'solo'` 拒绝；观战席上限
+  `MAX_SPECTATORS`（2）不变。对局侧零改动：`Match` 的 `opts.spectators` / `addSpectator` 本就与模式无关，
+  观战者照旧只能 `g.watch`、离开、存阵容，没有 `m.private`。
+- 单人房特有的边界自然成立：房主的 24 h 断线回连窗口不受观战者影响；观战者不阻止房间随最后一名人类离开而
+  关闭（`room.closed {empty}`）；观战者可以 `room.leave` 离开一个对局进行中的房间。
+- 入口：`server/lobby.js` `spectate()`；回归 `test/lobby.test.js`（单人房大厅观战 + 对局观战收到 `m.public`
+  + 离开释放席位 + 密钥失效后 `ROOM_NOT_FOUND`）。

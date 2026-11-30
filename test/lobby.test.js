@@ -846,11 +846,19 @@ describe('websocket lobby', () => {
     await s5back.hello('Watcher5', s5.token);
     assert.equal((await s5back.waitFor('room.closed')).reason, 'kicked');
     await s5back.expectNone('room.state');
-    // solo rooms have no spectator seat; unknown codes
+    // solo rooms have spectator seats too (D036): watch the run in the lobby and once the match runs
     const solo = await pool.player('Solo');
     const soloSt = await createRoom(solo, 'solo', 'FUNNY');
-    await expectError(s4, { t: 'room.spectate', code: soloSt.code }, ERR.ROOM_FULL);
+    await expectOk(s4, { t: 'room.spectate', code: soloSt.code });
+    await solo.waitFor('room.state', (s) => s.spectators.length === 1);
+    await expectOk(solo, { t: 'room.start' });
+    const soloPub = await s4.waitFor('m.public');
+    assert.deepEqual(soloPub.players.map((p) => p.playerId), [solo.id], 'the solo runner is the only match player');
     await expectError(s4, { t: 'room.spectate', code: st.code === 'ZZZZ' ? 'YYYY' : 'ZZZZ' }, ERR.ROOM_NOT_FOUND);
+    await expectOk(s4, { t: 'room.leave' }); // a spectator may leave a room whose match runs
+    await solo.waitFor('room.state', (s) => s.spectators.length === 0);
+    await expectOk(solo, { t: 'room.leave' }); // ends the run and closes the room
+    await expectError(s4, { t: 'room.spectate', code: soloSt.code }, ERR.ROOM_NOT_FOUND);
     // a spectator never keeps a room alive: its last human leaving closes it for the spectator
     const lone = await pool.player('Lone');
     const loneSt = await createRoom(lone);
