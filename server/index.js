@@ -62,6 +62,7 @@ import { versionById } from '../shared/versions.js';
 import { t } from '../shared/i18n.js';
 import { createTrustedRuntime } from './plugins/trustedRuntime.js';
 import { createAnnouncementStore } from './announcements.js';
+import { createAccountStore } from './accounts.js';
 import { createAnnouncementNoticeMonitor } from './announcementNotices.js';
 import { trustedHostAllowed } from './plugins/trusted.js';
 import { createStudio } from './studio/index.js';
@@ -174,7 +175,10 @@ export async function startServer(opts = {}) {
   const simPool = createRoomWorkerPool({ data });
   // 公告 (docs/ANNOUNCEMENTS.md): the served notices (their live push starts once the network exists)
   const announcements = createAnnouncementStore({ dir: opts.announcementsDir, root: ROOT, log });
-  const { registry, lobby, network } = createSessionStack(opts, { data, log, content, plugins: roomSets, hosts, versions, versionHosts, simPool });
+  // 账号 (docs/ACCOUNT.md): persistent player accounts — cross-device reconnect (hello.accountToken) and skins
+  const accounts = createAccountStore({ file: opts.accountsFile || path.join(ROOT, 'runtime', 'accounts.json'), legacyFile: opts.accountsFile ? null : path.join(ROOT, '.cache', 'accounts.json'), log });
+  await accounts.ready;
+  const { registry, lobby, network } = createSessionStack(opts, { data, log, content, plugins: roomSets, hosts, versions, versionHosts, simPool, accounts });
   // Main-thread event-loop delay sampling (server/health/eventLoop.js): opt-in with SP_LOOP_SAMPLE=1, no worker pool involved, and a
   // LOCAL log line per window (`[loop] p50=… p95=… p99=… max=… cpu=… mem=… rooms=… humans=… phase=…`) — deliberately not
   // part of /healthz. This is what tells an operator whether a stall is the rehearsal / battle slice or something else.

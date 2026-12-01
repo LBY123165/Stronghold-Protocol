@@ -96,15 +96,17 @@ const noopLog = { info() {}, warn() {}, error() {}, debug() {} };
 /** One logical player identity; survives socket reconnects for the reconnect window. */
 export class Session {
   /**
-   * @param {{ playerId: string, token: string, name: string, now?: number }} init
+   * @param {{ playerId: string, token: string, name: string, now?: number, accountId?: string|null }} init
    */
-  constructor({ playerId, token, name, now = Date.now() }) {
+  constructor({ playerId, token, name, now = Date.now(), accountId = null }) {
     /** @type {string} public id, shared with other players */
     this.playerId = playerId;
     /** @type {string} secret 128-bit hex reconnect token (only ever sent to its owner) */
     this.token = token;
     /** @type {string} sanitized nickname */
     this.name = name;
+    /** @type {string|null} authenticated account owner (this fork's cross-device accounts) */
+    this.accountId = accountId;
     /** @type {import('ws').WebSocket | null} currently bound socket */
     this.ws = null;
     /** @type {boolean} */
@@ -163,9 +165,11 @@ export class SessionRegistry {
     this.now = now;
     /** @type {Map<string, Session>} */ this.byPlayerId = new Map();
     /** @type {Map<string, Session>} */ this.byTokenMap = new Map();
+    /** @type {Map<string, Session>} */ this.byAccountId = new Map();
   }
 
   get size() { return this.byPlayerId.size; }
+  byAccount(accountId) { return this.byAccountId.get(accountId) || null; }
 
   /**
    * Create a new session with a fresh playerId and token. Evicts the oldest idle (disconnected, roomless)
@@ -173,24 +177,25 @@ export class SessionRegistry {
    * @param {string} name
    * @returns {Session | null}
    */
-  create(name) {
+  create(name, accountId = null) {
     if (this.byPlayerId.size >= this.maxSessions && !this.evictOne()) return null;
     let playerId;
     do playerId = 'p_' + randomBytes(5).toString('hex'); while (this.byPlayerId.has(playerId));
     let token;
     do token = newToken(); while (this.byTokenMap.has(token));
-    const s = new Session({ playerId, token, name, now: this.now() });
+    const s = new Session({ playerId, token, name, now: this.now(), accountId });
     this.byPlayerId.set(playerId, s);
     this.byTokenMap.set(token, s);
+    if (accountId) this.byAccountId.set(accountId, s);
     return s;
   }
 
   /** @param {unknown} token @returns {Session | null} a live (non-expired) session for this token */
-  byToken(token) {
+  byToken(token, { allowExpired = () => false } = {}) {
     if (typeof token !== 'string' || token.length === 0) return null;
     const s = this.byTokenMap.get(token);
     if (!s) return null;
-    if (this.isExpired(s, this.now())) return null;
+    if (this.isExpired(s, this.now()) && !allowExpired(s)) return null;
     return s;
   }
 
@@ -201,6 +206,7 @@ export class SessionRegistry {
   remove(s) {
     if (this.byPlayerId.get(s.playerId) === s) this.byPlayerId.delete(s.playerId);
     if (this.byTokenMap.get(s.token) === s) this.byTokenMap.delete(s.token);
+    if (s.accountId && this.byAccountId.get(s.accountId) === s) this.byAccountId.delete(s.accountId);
   }
 
   /**
@@ -544,8 +550,9 @@ export class Network {
    *   options?: Partial<typeof NET_DEFAULTS>,
    * }} opts
    */
-  constructor({ registry, handler, log = noopLog, now = Date.now, options = {} }) {
+  constructor({ registry, handler, log = noopLog, now = Date.now, options = {}, accounts = null }) {
     this.registry = registry;
+    this.accounts = accounts;
     this.handler = handler;
     this.log = log;
     this.now = now;
@@ -701,7 +708,7 @@ export class Network {
   }
 
   /** @param {Connection} conn @param {any} msg @param {number} now */
-  onHelloMsg(conn, msg, now) {
+  async onHelloMsg(conn, msg, now) {
     const rid = msg.rid;
     if (msg.version != null && msg.version !== PROTOCOL_VERSION) {
       this.reply(conn, errorMsg(ERR.BAD_MSG, rid, `version mismatch: server ${PROTOCOL_VERSION}`));
@@ -710,13 +717,20 @@ export class Network {
     const name = sanitizeName(msg.name);
     if (!name) { this.reply(conn, errorMsg(ERR.BAD_MSG, rid, 'bad field name')); return; }
 
+    // Cross-device accounts (this fork): an accountToken authenticates the seat to a persistent account, so the same
+    // account may reconnect from any device and keeps its skins.
+    let account = null;
+    if (msg.accountToken) {
+      account = await this.accounts?.authenticate(msg.accountToken);
+      if (!account) { this.reply(conn, errorMsg(ERR.BAD_MSG, rid, 'invalid account credentials')); return; }
+    }
     let session = conn.session;
     let resumed = false;
     const repeat = !!session;
     if (!session) {
-      session = msg.token ? this.registry.byToken(msg.token) : null;
+      session = account ? this.registry.byAccount(account.id) : msg.token ? this.registry.byToken(msg.token) : null;
       if (session) {
-        if (session.connected && session.ws && session.ws !== conn.ws
+        if (!account && session.connected && session.ws && session.ws !== conn.ws
           && (msg.noReplace || (Number.isFinite(msg.claimAt) && session.claimAt != null && msg.claimAt > session.claimAt))) {
           this.reply(conn, errorMsg(ERR.SESSION_IN_USE, rid));
           return;
@@ -735,7 +749,7 @@ export class Network {
           try { conn.ws.close(CLOSE.POLICY, 'server full'); } catch { /* ignore */ }
           return;
         }
-        session = this.registry.create(name);
+        session = this.registry.create(name, account?.id ?? null);
         if (!session) { this.reply(conn, errorMsg(ERR.INTERNAL, rid, 'server full')); return; }
       }
       conn.session = session;
@@ -744,7 +758,13 @@ export class Network {
       session.claimAt = Number.isFinite(msg.claimAt) ? msg.claimAt : null;
       session.disconnectedAt = null;
     }
-    session.name = name;
+    if (account) {
+      session.accountId = account.id;
+      session.skins = account.skins || session.skins;
+      session.saveSkins = (skins) => this.accounts.setSkins(account.id, skins);
+      this.registry.byAccountId.set(account.id, session);
+    }
+    session.name = account?.username || name;
     session.lastSeen = now;
     session.addr = conn.ip;
     session.limitKey = conn.key;
@@ -754,7 +774,7 @@ export class Network {
 
     let extra = null;
     try { extra = this.handler.welcomeInfo?.() ?? null; } catch (e) { this.log.error('[net] welcomeInfo crashed', e); }
-    const welcome = { ...(extra && typeof extra === 'object' ? extra : null), t: 'welcome', playerId: session.playerId, token: session.token, name: session.name, serverNow: now, version: PROTOCOL_VERSION, resumed };
+    const welcome = { ...(extra && typeof extra === 'object' ? extra : null), ...(account ? { accountSkins: account.skins || {} } : null), t: 'welcome', playerId: session.playerId, token: session.token, name: session.name, serverNow: now, version: PROTOCOL_VERSION, resumed };
     if (session.aiTakeoverFrom) { welcome.takeoverFrom = session.aiTakeoverFrom; session.aiTakeoverFrom = null; }
     if (validRid(rid)) welcome.rid = rid;
     this.reply(conn, welcome);
