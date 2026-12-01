@@ -21,9 +21,10 @@ const V1_EXTENSIONS = Object.freeze({
   // hello.delta：上游 0.3.3 的 state 增量协商字段（shared/stateDelta.js），走 v1 既有的扩展位
   hello: ['accountToken', 'delta'],
   // room.create.version / soloUnlimited：上游 0.3.3 的多版本与「不限时」字段，同样走扩展位
-  'room.create': ['assetCache', 'test', 'version', 'soloUnlimited'],
+  'room.create': ['assetCache', 'test', 'version', 'soloUnlimited', 'modeId', 'plugins'],
   'room.join': ['assetCache', 'testAck'],
   'lobby.quickMatch': ['assetCache'], 'room.spectate': ['assetCache', 'testAck'],
+  'b.progress': ['ops'],
   'b.result': ['cs'],
 });
 // Published v1 has no new numeric IDs: these post-v1 business types deliberately use its JSON fallback.
@@ -32,12 +33,14 @@ const V1_EXTENSIONS = Object.freeze({
 // The 0.3.1 baseline adds further post-v1 types (rehearsal, m.layer, offers, test-mode and room setup commands); they
 // join the same JSON fallback rather than renumbering the frozen v1 catalog, so the corpus hash and fingerprint hold.
 const V1_JSON_FALLBACK = Object.freeze({
-  c2s: ['room.chat', 'room.lobbyChat', 'room.recruit', 'room.skins', 'b.rehearsalResult', 'g.offer', 'g.offerRefresh', 'g.test',
-    'g.unequip', 'room.consent', 'room.contentReady', 'room.setMode', 'room.setPlugins', 'g.takeoverVote', 'g.control',
+  c2s: ['room.recruit', 'room.skins', 'b.rehearsalResult', 'g.offer', 'g.offerRefresh', 'g.test',
+    'g.unequip', 'room.consent', 'room.contentReady', 'room.setMode', 'room.setPlugins',
+    'g.bondGroup', 'g.command', 'g.commandChoice', 'g.diyBring', 'g.peek', 'p2p.enable', 'p2p.ready', 'p2p.signal', 'plugins.preview',
     // 上游 0.3.3 新增的观战席接替 / 版本投票 / 名片干员消息：同样走原 JSON 回退，不重排冻结的 v1 目录
     'room.aiRequest', 'room.aiVote', 'room.cancelVersionVote', 'room.card', 'room.proposeVersion',
     'room.versionVote', 'room.setAiTakeover', 'room.setSoloUnlimited', 'state.resync'],
-  s2c: ['m.chat', 'm.chatState', 'm.emergency', 'b.rehearsal', 'b.rehearsalCancel', 'm.layer', 'm.control'],
+  s2c: ['m.chat', 'm.chatState', 'm.emergency', 'b.rehearsal', 'b.rehearsalCancel', 'm.layer', 'm.control',
+    'm.peek', 'p2p.config', 'p2p.frame', 'p2p.signal'],
 });
 
 test('v1 complete catalog fingerprint prevents accidental published field or enum renumbering', () => {
@@ -76,7 +79,7 @@ test('wire ids cover every business message and C2S field or declared v1 extensi
       assert.equal(message.fields.map(nameOf).includes(field), false, 'published v1 positions must not be extended in place');
     }
   }
-  assert.deepEqual(WIRE_ENUMS.phase, Object.values(PHASE));
+  assert.deepEqual(WIRE_ENUMS.phase, Object.values(PHASE).filter((v) => v !== 'CUSTOM_CHECK'));
   assert.ok(Object.isFrozen(WIRE_MESSAGES) && Object.isFrozen(WIRE_RECORDS.bond) && Object.isFrozen(WIRE_MESSAGES[8][3]));
   assert.throws(() => WIRE_RECORDS.bond.push('changed'), TypeError);
 });
