@@ -22,6 +22,7 @@ import { MatchEnemies } from '../ui/matchEnemies.js';
 import { RegulationBriefing, regulationBriefingLayout } from '../ui/regulationBriefing.js';
 import { LoadoutButton } from './loadout.js';
 import { UnofficialMark, VersionTag } from '../ui/pluginTag.js';
+import { MatchChatButton } from '../ui/matchChat.js';
 import { SetupReroll } from '../ui/setupReroll.js';
 import { actions } from '../ui/gameActions.js';
 import { sortedPlayers, phaseTotalSeconds, pregameStepCount, pregameStepIndex } from '../ui/gameLogic.js';
@@ -77,6 +78,7 @@ export function BriefingScreen() {
     <${StepHeader} step=${pregameStepIndex(gd.config, 'INFO_CHECK')} of=${pregameStepCount(gd.config)} title=${t('确认本局信息')} micro="BRIEFING // INFO CHECK" pub=${pub}
       total=${phaseTotalSeconds(pub, gd.config)} onExit=${() => setExit(true)} />
     <${UnofficialMark} room=${room} class="brief__modmark" /><${VersionTag} room=${room} class="brief__vertag" />
+    <${MatchChatButton} class="mchat-brief-entry" />
     <main class="brief__main">
       <section class="brief-sec brief-sec--enemy" style="--i:1">
         <${MatchEnemies} pub=${pub} gd=${gd} />

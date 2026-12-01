@@ -66,6 +66,9 @@ import { StatsHost, useStatsOpen } from './screens/stats.js';
 import { LobbyPluginHost } from './ui/pluginTag.js';
 import { CoveredVersionVote } from './ui/versionVote.js';
 import { AnnouncementHost, installAnnouncements } from './ui/announcements.js';
+import { AssetCacheHost, installAssetCache } from './ui/assetCache.js';
+import { TakeoverHost } from './ui/takeover.js';
+import { installMatchChat, installLobbyChat } from './matchChat.js';
 import { UrgentAnnouncementHost, installUrgentAnnouncements } from './ui/urgentAnnouncements.js';
 import { installRehearsal } from './battle/rehearsal.js';
 import { recordResult, installStatsRecorder } from './ui/stats.js';
@@ -400,6 +403,8 @@ function App() {
     <${LobbyPluginHost} />
     <${StatsHost} />
     <${AnnouncementHost} />
+    <${AssetCacheHost} />
+    <${TakeoverHost} />
     <${UrgentAnnouncementHost} />
     <${VoteOverOverlays} />
   </div>`;
@@ -501,6 +506,9 @@ async function boot() {
   // 公告 (docs/ANNOUNCEMENTS.md): the pinned article on the title/lobby and the live notice push
   installAnnouncements({ appStore: store, selectRoute, net, restoreGraceMs: RESTORE_GRACE_MS });
   installUrgentAnnouncements({ net });
+  installAssetCache();
+  installMatchChat({ net, appStore: store });
+  installLobbyChat({ net, appStore: store });
   data.load('assets').catch(() => {});
   // Warm the data cache in the background (missing files are tolerated).
   data.loadAll('config').catch(() => {});

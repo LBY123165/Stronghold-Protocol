@@ -47,6 +47,9 @@ import { levelProgress, levelOf } from './settle.js';
 import { OwnBackdrop, LobbyScene, LobbyMediaButton } from '../ui/lobbyMedia.js';
 import { toast, toastError } from '../ui/toasts.js';
 import { GuideButton, openGuide } from '../ui/guide.js';
+import { AssetCacheButton } from '../ui/assetCache.js';
+import { createLobbyDiscovery } from '../lobbyDiscovery.js';
+import { LobbyOnlinePill, LobbyDiscoveryPanel, LobbyRoomList } from '../ui/lobbyDiscovery.js';
 import { RadarScene, CreateArt, JoinArt } from '../ui/allyArt.js';
 import { ProtocolScene } from '../ui/protocolScene.js';
 import { AchievementDialog, useStatsOpen } from './stats.js';
@@ -800,6 +803,12 @@ export function LobbyScreen() {
   const shortScreen = useMediaQuery(SHORT_SCREEN_QUERY);
   const alive = useRef(true);
   const inFlight = useRef(false); // synchronous guard against double clicks (state updates are async)
+  const discoveryRef = useRef(null);
+  if (!discoveryRef.current) discoveryRef.current = createLobbyDiscovery({ net });
+  const discovery = discoveryRef.current;
+  const discoveryState = useStore(discovery.store);
+  const [matchCapacity, setMatchCapacity] = useState(null);
+  useEffect(() => discovery.start(), [discovery]);
   useEffect(() => () => { alive.current = false; }, []);
 
   const online = conn.status === 'online';
@@ -891,9 +900,11 @@ export function LobbyScreen() {
       <div class="topbar__left">
         <${Button} variant="ghost" size="sm" icon="chevronLeft" onClick=${backToTitle} title=${t('返回标题')}>${t('返回')}<//>
         <${PingPill} ms=${conn.ping} online=${online} />
+        <${LobbyOnlinePill} count=${discoveryState.online} connected=${online} />
         <span class="topbar__sep" aria-hidden="true"></span>
         <div class="topbar__tools">
           <${NoticesButton} />
+          <${AssetCacheButton} />
           <${SettingsButton} class="lobby-settings" variant="secondary" square=${true} />
           <${GuideButton} class="lobby-guide" variant="secondary" square=${true} />
           <${LobbyMediaButton} />
@@ -912,6 +923,9 @@ export function LobbyScreen() {
       <aside class="hub-side">
         <${AchievementCard} onOpen=${() => setAchOpen(true)} />
         <${HubTile} icon="key" label=${t('密钥加入')} en="JOIN WITH KEY" class="hub-tile--key" onClick=${() => setAllyOpen(true)} />
+        <${LobbyDiscoveryPanel} state=${discoveryState} connected=${online} capacity=${matchCapacity}
+          onCapacity=${(v) => setMatchCapacity(v)} onOpenList=${() => discovery.openList()}
+          onQuickMatch={() => discovery.quickMatch({ capacity: matchCapacity })} />
         <${TipsPanel} />
       </aside>
       <aside class="hub-right">
@@ -939,5 +953,8 @@ export function LobbyScreen() {
       soloTime=${soloTimed === true ? { on: soloFree, onToggle: setSoloFreePref } : null} ladder=${ladder} modeId=${shownMode} onMode=${pickMode} season=${season} />` : null}
     ${sweepOpen ? html`<${SweepReport} onClose=${() => setSweepOpen(false)} />` : null}
     ${achOpen ? html`<${AchievementDialog} onClose=${() => setAchOpen(false)} />` : null}
+    ${discoveryState.open ? html`<${LobbyRoomList} state=${discoveryState} connected=${online}
+      onClose=${() => discovery.closeList()} onPage=${(p) => discovery.setPage(p)}
+      onJoin=${(c) => { discovery.closeList(); join(c); }} />` : null}
   </div>`;
 }
