@@ -29,7 +29,7 @@ import { ReleaseNotesButton } from '../ui/releaseNotes.js';
 import { ResumeMatchButton } from '../ui/resumeMatch.js';
 import { ResourceManagerButton } from '../ui/resourceManager.js';
 import { useEffect, useMemo, useState } from '../../vendor/hooks.module.js';
-import { NAME_MAX_LEN, APP_VERSION, DEV_BUILD } from '../../../shared/constants.js';
+import { APP_VERSION, DEV_BUILD } from '../../../shared/constants.js';
 import { html, Button, Icon, MicroLabel, TextField, PingPill } from '../ui/components.js';
 import { GuideButton } from '../ui/guide.js';
 import { openStats } from './stats.js';
@@ -46,6 +46,8 @@ import { SettingsModal } from '../ui/settings.js';
 import { installedCount } from '../content.js';
 import { NoticesButton } from '../ui/notices.js';
 import { sanitizeName, isValidName } from '../ui/playerName.js';
+import { normalizeAccountName } from '../../../shared/account.js';
+import { setAccountToken } from '../net.js';
 import { AllianceBackdrop, useLobbyArt } from '../ui/allianceScene.js';
 import { RegulationBackdrop, RegulationStill, useRegulationPack, REGULATION, REGULATION_ART } from '../ui/regulationBackdrop.js';
 import { REGULATION_ENTRY } from '../ui/regulationFilm.js';
@@ -192,6 +194,10 @@ export function TitleScreen() {
   useLang(); // re-render on a language switch
   const currentName = useStore((s) => s.me.name);
   const [name, setName] = useState(() => currentName || identity.loadName() || '');
+  const [password, setPassword] = useState('');
+  const [registering, setRegistering] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState('');
   // An import may restore the current name while this screen remains behind the stats overlay.
   useEffect(() => {
     if (currentName) setName((draft) => draft || currentName);
@@ -232,10 +238,26 @@ export function TitleScreen() {
   // CSS ridgelines only when there is no ridge art (avoids a swap flash when the art arrives).
   const cssRidges = assetsSettled && (!ridges || ridgesFailed);
 
-  const valid = isValidName(name);
-  const start = () => {
-    if (!valid) { toast(t('请输入博士代号'), 'warn'); return; }
-    enterSession(name);
+  const valid = !!normalizeAccountName(name) && password.length >= 8 && password.length <= 128;
+  const start = async () => {
+    if (!valid || authBusy) { if (!valid) toast(t('用户名需为 3 至 24 个字符，且至少含一个字母或数字；密码至少 8 位'), 'warn'); return; }
+    setAuthBusy(true); setAuthError('');
+    try {
+      const response = await fetch(`/api/account/${registering ? 'register' : 'login'}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: normalizeAccountName(name), password }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        const text = result.error === 'NAME_TAKEN' ? t('用户名已被注册')
+          : result.error === 'BAD_CREDENTIALS' ? t('用户名或密码错误')
+            : result.error === 'RATE_LIMITED' ? t('登录尝试过多，请 5 分钟后重试')
+            : result.error === 'INVALID_INPUT' ? t('用户名或密码格式不正确') : t('账号服务暂不可用');
+        setAuthError(text); return;
+      }
+      setAccountToken(result.token);
+      enterSession(result.username || normalizeAccountName(name));
+    } catch { setAuthError(t('账号服务暂不可用')); } finally { setAuthBusy(false); }
   };
 
   const online = conn.status === 'online' || conn.status === 'connected';
@@ -298,10 +320,17 @@ export function TitleScreen() {
           <${Icon} name="key" />
           <span>${t('收到同盟邀请')}</span><b class="num">${pendingJoin}</b><span class="t-lo">${t('· 输入代号后将自动加入')}</span>
         </div>` : null}
-        <${TextField} label=${t('博士代号')} micro="CALLSIGN" size="lg" icon="user" value=${name} maxLength=${NAME_MAX_LEN}
-          placeholder=${t('输入你的代号（最多 {NAME_MAX_LEN} 字）', { NAME_MAX_LEN })} autoFocus=${!touchUi}
-          onInput=${setName} onEnter=${start} />
-        <${Button} variant="primary" size="xl" block=${true} iconRight="chevrons" disabled=${!valid} onClick=${start}>${t('开始')}<//>
+        <${TextField} label=${t('用户名')} micro="ACCOUNT" size="lg" icon="user" value=${name} maxLength=${48}
+          placeholder=${t('3 至 24 个字符，至少含一个字母或数字')} autoFocus=${!touchUi}
+          onInput=${(v) => setName(v.trim())} onEnter=${start} name="username" autoComplete="username" />
+        <${TextField} label=${t('密码')} micro="PASSWORD" size="lg" icon="key" value=${password} maxLength=${128} type="password"
+          placeholder=${registering ? t('至少 8 位') : t('输入密码')} onInput=${setPassword} onEnter=${start}
+          name="password" autoComplete=${registering ? 'new-password' : 'current-password'} />
+        ${authError ? html`<div class="title-auth-error" role="alert">${authError}</div>` : null}
+        <${Button} variant="primary" size="xl" block=${true} iconRight="chevrons" disabled=${!valid || authBusy} loading=${authBusy} onClick=${start}>${registering ? t('注册并登录') : t('登录')}<//>
+        <button type="button" class="title-auth-toggle" onClick=${() => { setRegistering(!registering); setAuthError(''); }}>
+          ${registering ? t('已有账号？登录') : t('还没有账号？注册')}
+        </button>
         <div class="title-conn">
           <span class=${`status-dot ${dotClass}`}></span>
           <span>${STATUS_TEXT[conn.status] ? t(STATUS_TEXT[conn.status]) : conn.status}</span>
