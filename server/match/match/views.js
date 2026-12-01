@@ -102,6 +102,9 @@ export class MatchViews {
       disabledBonds: [...new Set([...this.disabledBonds, ...this.staticInactiveBonds])].sort(),
       drawnDisabledBonds: this.disabledBonds.slice(),
       bannedChess: this.bannedChess.slice(),
+      // fixed card-pool groups (this fork's 20-seat layer, D011): emitted only when there is more than one group, so a
+      // default 4-player room's m.public stays byte-identical (the client's groups.js hides a single group anyway).
+      ...(this.poolGroups && this.poolGroups.length > 1 ? { poolGroups: this.poolGroups.map(({ id, playerIds, scale }) => ({ id, playerIds: playerIds.slice(), scale })) } : {}),
       ...(this.gd.regulationBondDraw ? { bondDraw: 'regulation' } : {}),
       ...(this.bondChoice ? { bondChoice: { groups: this.bondChoice.groups.map(g => g.slice()), picked: this.bondChoice.picked } } : {}),
       bossId: this.bossId,
