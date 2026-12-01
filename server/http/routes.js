@@ -25,6 +25,7 @@ import { clientAddress, isLocalIp } from '../net.js';
 import { isAnnouncementId } from '../../shared/announcements.js';
 import { ANNOUNCEMENT_ASSET_URL_PREFIX } from '../../shared/announcementAssets.js';
 import { serveAnnouncementAsset } from './announcementAssets.js';
+import { ASSET_CACHE_PREFIX } from './assetCache.js';
 
 const MAX_URL_LENGTH = 4096;
 
@@ -94,13 +95,22 @@ const wantsTraffic = (query) => /(?:^|&)traffic(?:=(?:1|true|yes))?(?:&|$)/i.tes
  *   plugin studio (server/studio/index.js), or none
  * @returns {(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void}
  */
-export function createRequestHandler({ serveStatic, health, log, trustProxy = 'auto', studio = null, csp = null, trustedRuntime = null, announcements = null, accounts = null }) {
+export function createRequestHandler({ serveStatic, health, log, trustProxy = 'auto', studio = null, csp = null, trustedRuntime = null, announcements = null, accounts = null, assetCache = null, admin = null, emergency = () => null }) {
   const accountAttempts = new Map();
+  // In-flight ordinary assets/runtime/announcements, so an emergency trip can release old streaming budgets.
+  const publicResponses = new Set();
+  function track(res) {
+    publicResponses.add(res);
+    const done = () => { publicResponses.delete(res); res.off('finish', done); res.off('close', done); };
+    res.once('finish', done); res.once('close', done);
+  }
   async function handleRequest(req, res) {
     const url = req.url || '/';
     if (url.length > MAX_URL_LENGTH) { sendError(req, res, 414, '请求地址过长 · URI too long'); return; }
     const parts = splitUrl(url);
     if (!parts) { sendError(req, res, 400, '请求地址无效 · Bad request'); return; }
+    // 运维后台 (docs/ADMIN.md): handled first (GET/POST, and usable while maintenance is on).
+    if (admin && await admin(req, res, parts)) return;
     // 账号 (docs/ACCOUNT.md): register / sign in. Before the method check — these are POST; rate-limited per address.
     if (accounts && req.method === 'POST' && ['/api/account/register', '/api/account/login'].includes(parts.rawPath)) {
       const address = clientAddress(req, trustProxy).ip;
@@ -132,7 +142,25 @@ export function createRequestHandler({ serveStatic, health, log, trustProxy = 'a
     }
     if (parts.rawPath === '/healthz') {
       const withTraffic = wantsTraffic(parts.query) && isLocalIp(clientAddress(req, trustProxy).ip);
-      sendJson(req, res, 200, healthReport(health, withTraffic));
+      const report = healthReport(health, withTraffic);
+      const protection = emergency();
+      if (protection) report.bandwidthEmergency = protection;
+      sendJson(req, res, 200, report);
+      return;
+    }
+    // 带宽应急保护 (docs/ASSET_CACHE.md): while protection is on, refuse new public access (503 + Retry-After).
+    const protection = emergency();
+    if (protection?.active) {
+      const seconds = protection.retryAt ? Math.max(1, Math.ceil((protection.retryAt - Date.now()) / 1000)) : 120;
+      res.setHeader('Retry-After', String(seconds));
+      res.setHeader('Connection', 'close');
+      sendJson(req, res, 503, { error: parts.rawPath.startsWith(ASSET_CACHE_PREFIX) ? 'ASSET_CACHE_EMERGENCY' : 'SERVER_EMERGENCY', emergency: true, retryAfterSec: seconds });
+      return;
+    }
+    track(res);
+    res.setHeader('X-Accel-Buffering', 'no');
+    if (assetCache && parts.rawPath.startsWith(ASSET_CACHE_PREFIX)) {
+      await assetCache.serve(req, res, parts.rawPath, parts.query);
       return;
     }
     if (parts.rawPath === '/api/announcements') {
@@ -153,13 +181,18 @@ export function createRequestHandler({ serveStatic, health, log, trustProxy = 'a
     await serveStatic(req, res, parts.rawPath, parts.query);
   }
 
-  return (req, res) => {
+  const listener = (req, res) => {
     setSecurityHeaders(res);
     if (csp) res.setHeader('Content-Security-Policy', csp);
-    if (health.traffic) health.traffic.meter(res, splitUrl(req.url || '/')?.rawPath || '/');
+    if (health?.traffic) health.traffic.meter(res, splitUrl(req.url || '/')?.rawPath || '/');
     handleRequest(req, res).catch((e) => {
       log.error('[http] request failed', e);
       sendError(req, res, 500, '服务器内部错误 · Internal error');
     });
   };
+  listener.abortPublicRequests = () => {
+    for (const res of publicResponses) { try { res.destroy(); } catch { /* gone */ } }
+    publicResponses.clear();
+  };
+  return listener;
 }

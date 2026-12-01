@@ -251,6 +251,9 @@ import { getData as defaultGetData, lookup } from './data.js';
 import { Match as DefaultMatch } from './match/Match.js';
 import { KITTED_CHARS } from './sim/content/kits/index.js';
 import { PeerRelay } from './peerRelay.js';
+import { LobbyDiscovery } from './lobbyDiscovery.js';
+import { renderRecruitTemplate, recruitFacts } from './onebot.js';
+import { assetCacheReadinessMatches } from '../shared/assetCache.js';
 
 const VANILLA_KITTED = new Set(KITTED_CHARS);
 import { isContentHash } from '../shared/plugins/identity.js';
@@ -414,6 +417,9 @@ export class Room {
     this.aiPicksLast = false;
     // [ASSUMED] Remake cooperation option, approved 2026-10-24; host opt-in before the match.
     this.aiTakeoverEnabled = false;
+    /** OneBot 群招募 (docs/ADMIN.md §4.4): the recruit flag pushed with room.state (or null), and the last send time. */
+    this.recruit = null;
+    this.recruitAt = 0;
     /**
      * 「不限时」 (room.setSoloUnlimited, DESIGN §35.23.10; a timed solo only, off by default): the match is built with
      * opts.soloUnlimited. room.state omits the key unless this is true.
@@ -515,6 +521,7 @@ export class Room {
       capacities: ROOM_CAPACITIES,
       aiPicksLast: this.aiPicksLast,
       inMatch: !!this.match,
+      ...(this.recruit ? { recruit: this.recruit } : {}),
       seats: this.seats.slice(0, this.capacity).map((s) => (s
         ? { seat: s.seat, playerId: s.playerId, name: s.name, isBot: s.isBot, ready: s.ready, connected: s.connected && !s.left,
           // a room with gameplay plugins (header "Gameplay plugins"): has this player's page loaded and checked its content?
@@ -574,8 +581,10 @@ export class Lobby {
    *   the other versions (server/match/host/index.js, kind 'version')
    */
   constructor({ registry, log = noopLog, MatchClass = DefaultMatch, getData = defaultGetData, now = Date.now, seedFn, content = null, plugins = null, hosts = null,
-    versions = null, versionHosts = null, simPool = null, options = {} }) {
+    versions = null, versionHosts = null, simPool = null, onebot = null, options = {} }) {
     this.registry = registry;
+    /** OneBot 群招募 (docs/ADMIN.md §4.4): the client that pushes recruit messages, or null. */
+    this.onebot = onebot;
     /** the vanilla content set every room plays (header "Content identity"), or null */
     this.vanilla = content && isContentHash(content.cs) ? Object.freeze({ cs: content.cs, vanilla: true, plugins: Object.freeze([]) }) : null;
     /** the server's room sets — visual and content (header "The room's plugins", "Gameplay plugins"), or null */
@@ -626,8 +635,14 @@ export class Lobby {
     this.testEnabled = false;
     this.testWarn = this.testUnrecognized;
     if (testHostOpt != null) this.setTestHost(testHostOpt);
+    /** @type {number | null} Owner-controlled AI ceiling, independent from the distributed bundle defaults. */
+    this.maxAiPerRoom = null;
+    this.requireAssetCache = false;
+    this.emergency = { active: false };
+    this.getAssetCacheSummary = () => null;
     /** @type {Map<string, Room>} */
     this.rooms = new Map();
+    this.discovery = new LobbyDiscovery(this);
     /** @type {Map<string, NodeJS.Timeout>} lobby grace timers by playerId */
     this.graceTimers = new Map();
     /** @type {Map<string, NodeJS.Timeout>} deferred (coalesced) resyncs by playerId */
@@ -724,6 +739,58 @@ export class Lobby {
 
   /** @param {string} code @returns {Room | null} */
   getRoom(code) { return this.rooms.get(String(code).toUpperCase()) || null; }
+
+  /** Update the owner policy atomically; active matches keep their roster until their next waiting room. */
+  setAiLimit(limit) {
+    if (limit !== null && (!Number.isInteger(limit) || limit < 0 || limit >= MAX_SEATS)) {
+      throw new RangeError(`AI limit must be null or an integer from 0 to ${MAX_SEATS - 1}`);
+    }
+    if (this.maxAiPerRoom === limit) return;
+    this.maxAiPerRoom = limit;
+    for (const room of this.rooms.values()) {
+      room.maxAiPerRoom = limit;
+      if (!room.match) this.trimBots(room);
+      this.broadcastState(room);
+    }
+  }
+
+  /** Owner policy affects new membership only. Network/Lobby dispatch stays entirely synchronous. */
+  setAssetCachePolicy({ required, getSummary = this.getAssetCacheSummary }) {
+    if (typeof required !== 'boolean' || typeof getSummary !== 'function') throw new TypeError('invalid asset-cache policy');
+    this.getAssetCacheSummary = getSummary;
+    if (this.requireAssetCache === required) return;
+    this.requireAssetCache = required;
+    this.discovery.changed();
+  }
+
+  assetCacheAdmission(report) {
+    if (!this.requireAssetCache) return null;
+    const expected = this.getAssetCacheSummary();
+    if (assetCacheReadinessMatches(report, expected)) return null;
+    return fail(ERR.ASSET_CACHE_REQUIRED, !expected ? 'server-assets-pending'
+      : !expected.complete || expected.missingFiles ? 'server-assets-incomplete' : 'precache-missing');
+  }
+
+  /** Runtime bandwidth protection is independent from persistent owner settings. */
+  setEmergency(state) {
+    this.emergency = { active: !!state.active, reason: state.reason || 'bandwidth',
+      since: state.startedAt || state.since || this.now(), retryAt: state.retryAt || 0 };
+    for (const room of this.rooms.values()) if (room.match) {
+      this.callMatch(room, 'setEmergencyFreeze', this.emergency.active, this.emergency);
+    }
+    this.discovery.changed();
+  }
+
+  allowEmergencyResume(session) { return !!this.roomOf(session)?.match; }
+
+  /** Preserve the earliest AI seats and every human; remove only surplus trailing AI seats. */
+  trimBots(room) {
+    if (room.match || this.maxAiPerRoom === null) return;
+    let surplus = room.seats.filter((s) => s?.isBot).length - this.maxAiPerRoom;
+    for (let i = room.seats.length - 1; i >= 0 && surplus > 0; i--) {
+      if (room.seats[i]?.isBot) { room.seats[i] = null; surplus--; }
+    }
+  }
 
   /** Counters for /healthz. */
   stats() {
@@ -853,8 +920,16 @@ export class Lobby {
    * @param {{ from?: { seat: Seat, gen: number } | null } | null} [ctx]
    */
   handleMessage(session, msg, ctx = null) {
+    if (this.emergency.active && msg.t !== 'room.leave' && msg.t !== 'state.resync' && msg.t !== 'room.contentReady'
+      && !(msg.t === 'room.join' && session.roomCode && msg.code === session.roomCode)
+      && !msg.t.startsWith('g.') && !msg.t.startsWith('b.')) {
+      return fail(ERR.SERVER_EMERGENCY);
+    }
     switch (msg.t) {
+      case 'lobby.watch': return this.discovery.watch(session, msg);
+      case 'lobby.quickMatch': return this.discovery.quickMatch(session, msg);
       case 'room.create': return this.create(session, msg);
+      case 'room.recruit': return this.recruit(session);
       case 'room.join': return this.join(session, msg);
       case 'room.leave': return this.leave(session);
       case 'room.ready': return this.ready(session, msg);
@@ -976,7 +1051,7 @@ export class Lobby {
   // room.* handlers
   // ---------------------------------------------------------------------------------------------------
 
-  create(session, { mode, difficulty: asked, test, version: askedVersion, soloUnlimited, modeId: askedMode, plugins, capacity: askedCapacity } = {}) {
+  create(session, { mode, difficulty: asked, test, version: askedVersion, soloUnlimited, modeId: askedMode, plugins, capacity: askedCapacity, assetCache } = {}) {
     // A test room exists only when the process switch allowed it. The check runs before the room is built.
     if (test === true && this.testEnabled !== true) return fail(ERR.TEST_DISABLED);
     // the official version (header "Official versions"): left out, the server's default
@@ -989,6 +1064,8 @@ export class Lobby {
     const difficulty = this.fallbackDifficulty(version, mode, DIFFICULTIES.includes(asked) ? asked : DEFAULT_DIFFICULTY);
     const cur = this.roomOf(session);
     if (cur && cur.match) return fail(ERR.ROOM_STARTED, 'leave your running match first');
+    const admission = this.assetCacheAdmission(assetCache);
+    if (admission) return admission;
     if (this.rooms.size >= this.opts.maxRooms) return fail(ERR.INTERNAL, 'too many rooms');
     const key = session.limitKey || null;
     // The room being left disappears with this create when the creator is its only human (a spectator is none).
@@ -1037,6 +1114,7 @@ export class Lobby {
     // stray true cannot change a default or co-op create.
     if (mode === 'solo' && soloUnlimited === true && this.versionSoloTimed(version)) room.soloUnlimited = true;
     room.content = initial;
+    room.recruit = mode === 'solo' ? null : this.recruitState();
     if (initial !== this.baseContent(version)) this.holdContent(initial);
     room.ownerKey = key;
     room.seats[0] = this.humanSeat(0, session, room);
@@ -1053,7 +1131,7 @@ export class Lobby {
     return OK;
   }
 
-  join(session, { code, testAck }) {
+  join(session, { code, testAck, assetCache }) {
     const norm = String(code).trim().toUpperCase();
     const room = norm.length === ROOM_CODE_LEN ? this.rooms.get(norm) : undefined;
     if (!room) return fail(ERR.ROOM_NOT_FOUND);
@@ -1063,6 +1141,8 @@ export class Lobby {
     if (cur === room && !room.spectatorOf(session.playerId)) { this.sendState(room, session); return OK; }
     if (cur && cur.match) return fail(ERR.ROOM_STARTED, 'leave your running match first');
     if (room.match) return fail(ERR.ROOM_STARTED);
+    const admission = this.assetCacheAdmission(assetCache);
+    if (admission) return admission;
     if (room.mode === 'solo') return fail(ERR.ROOM_FULL, 'solo room');
     const idx = room.freeSeat();
     if (idx < 0) return fail(ERR.ROOM_FULL);
@@ -1090,7 +1170,7 @@ export class Lobby {
    * room.spectate: one of a co-op room's spectator seats (room.maxSpectators: SP_MAX_SPECTATORS, default MAX_SPECTATORS), in its lobby or during its match (header). In a
    * running match the match registers the spectator and resends what it may see (Match.addSpectator).
    */
-  spectate(session, { code, testAck }) {
+  spectate(session, { code, testAck, assetCache }) {
     const norm = String(code).trim().toUpperCase();
     const room = norm.length === ROOM_CODE_LEN ? this.rooms.get(norm) : undefined;
     if (!room) return fail(ERR.ROOM_NOT_FOUND);
@@ -1102,6 +1182,8 @@ export class Lobby {
       return OK;
     }
     if (cur && cur.match) return fail(ERR.ROOM_STARTED, 'leave your running match first');
+    const admission = this.assetCacheAdmission(assetCache);
+    if (admission) return admission;
     if (room.mode === 'solo') return fail(ERR.ROOM_FULL, 'solo room');
     if (room.spectators.length >= (room.maxSpectators ?? MAX_SPECTATORS)) return fail(ERR.ROOM_FULL, 'no free spectator seat');
     if (cur) this.removeMember(cur, session.playerId);
@@ -2170,6 +2252,7 @@ export class Lobby {
     // MAX_SPECTATORS. A welcomeInfo() call with no lobby options (a catalogue probe) has none.
     const seats = this.opts?.maxSpectators;
     if (seats != null && seats !== MAX_SPECTATORS) info.maxSpectators = seats;
+    info.requireAssetCache = this.requireAssetCache;
     return info;
   }
 
@@ -2493,6 +2576,55 @@ export class Lobby {
   }
 
   /** Call an optional match hook without letting it throw. onLeave falls back to onDisconnect. */
+  // ---- OneBot 群招募 (docs/ADMIN.md §4.4) ------------------------------------------------------------
+
+  /** The room.state `recruit` flag of this lobby, or null when its OneBot client offers nothing. */
+  recruitState() {
+    return this.onebot?.recruitConfig?.() || null;
+  }
+
+  /** Apply the OneBot config to every room (the console saved): rooms whose flag changed re-broadcast room.state. */
+  refreshRecruitFlags() {
+    const next = this.recruitState();
+    for (const room of this.rooms.values()) {
+      if (room.disposed) continue;
+      const value = room.mode === 'solo' ? null : next;
+      const changed = (value === null) !== (room.recruit === null)
+        || (value && room.recruit && value.cooldownSec !== room.recruit.cooldownSec);
+      room.recruit = value;
+      if (changed && !room.match) this.broadcastState(room);
+    }
+  }
+
+  /**
+   * room.recruit {}: push this room's recruit message through the OneBot client. Answered once the send settled, so a
+   * failed push reports ONEBOT_UNAVAILABLE instead of a silent nothing. The cooldown is taken before the send: two
+   * rapid taps (or two players at once) cannot double-send; a total failure (nothing went out) gives the room back.
+   * @param {import('./net.js').Session} session
+   */
+  async recruit(session) {
+    const room = this.roomOf(session);
+    if (!room) return fail(ERR.NOT_IN_ROOM);
+    if (room.mode === 'solo') return fail(ERR.WRONG_PHASE, 'a solo room cannot recruit');
+    if (room.match) return fail(ERR.WRONG_PHASE, 'the match has started');
+    const seat = room.seatOf(session.playerId);
+    const member = seat || room.spectatorOf(session.playerId);
+    if (!session.connected || this.registry.byId(session.playerId) !== session || !member || member.left
+      || !member.connected || (seat && seat.isBot)) return fail(ERR.NOT_IN_ROOM);
+    const conf = this.onebot?.recruitConfig?.();
+    if (!conf) return fail(ERR.ONEBOT_UNAVAILABLE);
+    const now = this.now();
+    const readyAt = room.recruitAt + conf.cooldownSec * 1000;
+    if (readyAt > now) return fail(ERR.RATE, `recruit cooldown ${Math.ceil((readyAt - now) / 1000)}s`);
+    room.recruitAt = now;
+    const text = renderRecruitTemplate(this.onebot.recruitTemplate?.() || '', recruitFacts(room, this.onebot.recruitLinkBase?.() || ''));
+    const res = await this.onebot.broadcast(text).catch((e) => ({ ok: false, sent: 0, failed: [{ group: '', error: String(e?.message || e) }] }));
+    const failures = (res.failed || []).map((f) => `${f.group || '?'}: ${f.error}`).join('; ');
+    this.log.info(`[lobby] ${room.code} recruit by ${session.name}: ${res.sent}/${res.total} group(s)${failures ? ` (failed: ${failures})` : ''}`);
+    if (!res.sent) return fail(ERR.ONEBOT_UNAVAILABLE, failures || 'no group configured');
+    return { ok: true };
+  }
+
   callMatch(room, method, ...args) {
     const m = room.match;
     if (!m) return undefined;

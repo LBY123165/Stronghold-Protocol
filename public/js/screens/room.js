@@ -64,6 +64,8 @@ import { toast, toastError } from '../ui/toasts.js';
 import { TestMark } from '../ui/testConsole.js';
 import { copyText } from '../ui/clipboard.js';
 import { GuideButton } from '../ui/guide.js';
+import { AssetCacheButton } from '../ui/assetCache.js';
+import { LobbyChatHost } from '../ui/matchChat.js';
 import { openStats } from './stats.js';
 import { SettingsButton } from '../ui/settings.js';
 import { LoadoutButton } from './loadout.js';
@@ -690,6 +692,19 @@ export function RoomScreen() {
     }
   };
 
+  // OneBot 群招募 (docs/ADMIN.md §4.4): any human of a co-op waiting room asks the server to push its recruit template
+  // to the configured QQ group. The server's cooldown comes with room.state (room.recruit.cooldownSec).
+  const [recruitLeft, setRecruitLeft] = useState(0);
+  useEffect(() => {
+    if (recruitLeft <= 0) return undefined;
+    const id = setTimeout(() => setRecruitLeft((n) => Math.max(0, n - 1)), 1000);
+    return () => clearTimeout(id);
+  }, [recruitLeft]);
+  const recruit = () => run('recruit', async () => {
+    await net.request('room.recruit', {});
+    setRecruitLeft(room.recruit?.cooldownSec || 0);
+  });
+
   const statusLine = !online
     ? html`<span class="t-orange"><${Icon} name="wifiOff" />${t('连接中断，正在重连…')}</span>`
     : facts.spectating
@@ -804,6 +819,7 @@ export function RoomScreen() {
           <${Button} variant="secondary" size="sm" square=${true} icon="chart" class="stats-entry" onClick=${openStats} title=${t('统计数据')} aria-label=${t('统计数据')} />
           <${SettingsButton} class="room-settings" variant="secondary" square=${true} />
           <${GuideButton} class="room-guide" variant="secondary" square=${true} />
+          <${AssetCacheButton} compact=${true} />
         </div>
         <${PluginTag} room=${room} myId=${me.playerId} />
       </div>
@@ -814,6 +830,9 @@ export function RoomScreen() {
           <b class="rs-key__code num selectable" aria-label=${t('同盟密钥 {code}', { code: room.code })}>${room.code}</b>
           <button type="button" class="rs-key__copy" onClick=${() => copy('code')} title=${t('复制密钥')}>${t('复制')}</button>
           <button type="button" class="rs-key__link" onClick=${() => copy('link')} title=${t('复制链接')} aria-label=${t('复制链接')}><${Icon} name="link" /></button>
+          ${room.recruit ? html`<button type="button" class="rs-key__recruit" disabled=${recruitLeft > 0} onClick=${recruit}
+            title=${recruitLeft > 0 ? t('招募冷却中') : t('向服务器的 QQ 群发送本房间的招募信息')} aria-label=${t('招募')}>
+            <${Icon} name="signal" />${recruitLeft > 0 ? t('招募 {sec}s', { sec: recruitLeft }) : t('招募')}</button>` : null}
         </div>` : html`<div class="rs-key rs-key--solo"><${MicroLabel}>SINGLE OPERATOR<//><span>${t('仅限 1 名博士')}</span></div>`}
       </div>
     </header>
@@ -841,6 +860,7 @@ export function RoomScreen() {
       </aside>`}
     </main>
     <${SpectatorBar} room=${room} facts=${facts} myId=${me.playerId} busy=${busy} onRemove=${removeSpectator} onSit=${sit} onSpectate=${spectate} />
+    <${LobbyChatHost} />
     <${VersionVote} room=${room} />
     ${bannerText ? html`<p class="rs-verbanner" data-testid="version-banner"><${Icon} name="info" />${bannerText}</p>` : null}
 
