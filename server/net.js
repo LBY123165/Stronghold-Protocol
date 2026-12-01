@@ -45,6 +45,7 @@ import { randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
 import { C2S, validateC2S } from '../shared/protocol.js';
 import { ERR, ERR_TEXT, NAME_MAX_LEN, PROTOCOL_VERSION } from '../shared/constants.js';
+import { WIRE_VERSION, encodeWire, decodeWire } from '../shared/wireCodec.js';
 
 /** Tunables (all overridable through the Network / SessionRegistry constructors). */
 export const NET_DEFAULTS = Object.freeze({
@@ -292,6 +293,7 @@ export function encode(msg) {
 
 const onSendDone = (err) => { void err; }; // errors surface through the socket's 'error'/'close' events
 const emergencySockets = new WeakSet();
+const wireSockets = new WeakSet();
 
 /**
  * Send an already-encoded frame. Skips when the socket is not OPEN, when `droppable` and the socket is
@@ -325,7 +327,7 @@ export const isDroppable = (msg) => !!msg && msg.t === 'b.snap';
  * @returns {boolean}
  */
 export function send(ws, msg, encoded = null) {
-  const bytes = encoded == null ? encode(msg) : encoded;
+  const bytes = encoded == null ? encode(wireSockets.has(ws) ? encodeWire(msg, 's2c') : msg) : encoded;
   if (bytes == null) return false;
   // state kinds go through the delta transport: it owns the per-connection baseline, so commit() only runs after the
   // frame was really queued (a dropped or terminated socket must not advance it).
@@ -679,6 +681,7 @@ export class Network {
     if (isBinary) { this.reply(conn, errorMsg(ERR.BAD_MSG, undefined, 'binary frame')); return; }
     let msg;
     try { msg = JSON.parse(data.toString('utf8')); } catch { this.reply(conn, errorMsg(ERR.BAD_MSG, undefined, 'invalid json')); return; }
+    if (Array.isArray(msg)) { try { msg = decodeWire(msg, 'c2s'); } catch { this.reply(conn, errorMsg(ERR.BAD_MSG, undefined, 'invalid wire frame')); return; } }
     const rid = msg && typeof msg === 'object' ? msg.rid : undefined;
     // Own-property check first: validateC2S alone would accept inherited keys like "constructor".
     if (!msg || typeof msg !== 'object' || Array.isArray(msg) || typeof msg.t !== 'string' || !Object.hasOwn(C2S, msg.t)) {
@@ -815,10 +818,13 @@ export class Network {
     // Opt-in state deltas (shared/stateDelta.js): a hello may name the version it decodes. A repeated hello keeps the
     // baseline it already has, a client that never names one (or names an unknown version) keeps getting plain frames.
     negotiateStateDelta(conn.ws, msg.delta);
+    const wire = msg.wire === WIRE_VERSION ? WIRE_VERSION : 0;
+    if (wire) wireSockets.add(conn.ws);
+    else wireSockets.delete(conn.ws);
 
     let extra = null;
     try { extra = this.handler.welcomeInfo?.() ?? null; } catch (e) { this.log.error('[net] welcomeInfo crashed', e); }
-    const welcome = { ...(extra && typeof extra === 'object' ? extra : null), ...(account ? { accountSkins: account.skins || {} } : null), ...(this.emergency.active ? { emergency: this.emergency } : null), t: 'welcome', playerId: session.playerId, token: session.token, name: session.name, serverNow: now, version: PROTOCOL_VERSION, resumed };
+    const welcome = { ...(extra && typeof extra === 'object' ? extra : null), ...(account ? { accountSkins: account.skins || {} } : null), ...(this.emergency.active ? { emergency: this.emergency } : null), ...(wire ? { wire } : null), t: 'welcome', playerId: session.playerId, token: session.token, name: session.name, serverNow: now, version: PROTOCOL_VERSION, resumed };
     if (session.aiTakeoverFrom) { welcome.takeoverFrom = session.aiTakeoverFrom; session.aiTakeoverFrom = null; }
     if (validRid(rid)) welcome.rid = rid;
     this.reply(conn, welcome);
