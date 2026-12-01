@@ -22,6 +22,25 @@ export class MatchSettle {
     // a 联防 battle that could not run at all (synthetic result) must not wipe the leakers' losses: charge their own leaks
     const uniteRan = !!(plan && uniteResult && !uniteResult.synthetic);
     const survivors = uniteRan ? uniteSurvivors(plan, uniteResult) : null;
+    if (uniteRan && !plan.skipped && this.poolGroups?.length > 1 && (plan.round || 1) < (plan.roundsMax || 5) && [...survivors.values()].some((n) => n > 0)) {
+      const remaining = new Map(survivors);
+      const nextLeaked = [];
+      for (const l of plan.leaked || []) {
+        const rem = remaining.get(l.sourcePlayerId) || 0;
+        if (rem > 0) {
+          nextLeaked.push(l);
+          remaining.set(l.sourcePlayerId, rem - 1);
+        }
+      }
+      const nextPlan = {
+        ...plan,
+        round: (plan.round || 1) + 1,
+        leaked: nextLeaked,
+        skipVotes: new Set(),
+      };
+      this.startUnite(nextPlan);
+      return;
+    }
     // The 联防's outcome as data for the SETTLE view (m.public.uniteResult, views.js; GitHub #235, PR #112 by @Convey123):
     // each client pops the official result box from it (ui/gameLogic/phases.js uniteResultBox) — `through` = the leakers'
     // enemies that still got through (uncapped; only decides whether 「全员无伤！」 is true), `losses` = every alive

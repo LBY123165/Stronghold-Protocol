@@ -771,7 +771,8 @@ export class Network {
     let resumed = false;
     const repeat = !!session;
     if (!session) {
-      session = account ? this.registry.byAccount(account.id) : msg.token ? this.registry.byToken(msg.token) : null;
+      const allowExpired = (s) => this.emergency.active && !!this.handler.allowEmergencyResume?.(s);
+      session = account ? this.registry.byAccount(account.id) : msg.token ? this.registry.byToken(msg.token, { allowExpired }) : null;
       if (this.emergency.active && (!session || !this.handler.allowEmergencyResume?.(session))) {
         this.reply(conn, errorMsg(ERR.SERVER_EMERGENCY, rid));
         return;

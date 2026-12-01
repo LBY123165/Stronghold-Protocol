@@ -260,15 +260,15 @@ test('UNITE protection holds the running wave and defers majority changes from d
   for (const playerId of ['p_0', 'p_1', 'p_2']) {
     assert.deepEqual(m.handle(playerId, { t: 'g.uniteSkipVote' }), { ok: true });
   }
-  assert.equal(plan.skipRemaining, false, '3 of 8 is below the original majority');
+  assert.equal(m.uniteSkipVoteView().votes.length >= m.uniteSkipVoteView().needed, false, '3 of 8 is below the original majority');
   const before = m.fields[0].battle.time;
   freeze(h);
   for (const playerId of ['p_5', 'p_6', 'p_7']) m.onDisconnect(playerId);
-  assert.equal(plan.skipRemaining, false, 'disconnects do not pass a gameplay vote during protection');
+  assert.equal(m.uniteSkipVoteView().votes.length >= m.uniteSkipVoteView().needed, false, 'disconnects do not pass a gameplay vote during protection');
   h.sched.advance(HOLD);
   assert.equal(m.phase, PHASE.UNITE);
   assert.equal(m.fields[0].battle.time, before);
   resume(h);
-  assert.equal(plan.skipRemaining, true, 'normal current-human majority is evaluated after recovery');
+  assert.equal(m.uniteSkipVoteView().votes.length >= m.uniteSkipVoteView().needed, true, 'normal current-human majority is evaluated after recovery');
   assert.equal(m.fields[0].battle.time, before);
 });

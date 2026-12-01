@@ -274,8 +274,8 @@ export function BondDisc({
   const glyph = (name || '?').trim().charAt(0) || '?';
   const Tag = onClick ? 'button' : 'div';
   return html`<${Tag} type=${onClick ? 'button' : undefined}
-      class=${cx('bond', 'is-sprite', !frame && 'is-frame-missing', full && 'is-full', progress && !filled && 'is-empty-progress', `bond--${size}`, active && 'is-active', disabled && 'is-disabled', layersDisabled && 'is-frozen', onClick && 'is-clickable', cls)}
-      style=${frameStyle} onClick=${onClick} title=${title || name} data-tier=${lit && tier > 0 ? tier : undefined}>
+      class=${cx('bond', !frame && 'is-frame-missing', full && 'is-full', progress && !filled && 'is-empty-progress', `bond--${size}`, active && 'is-active', disabled && 'is-disabled', layersDisabled && 'is-frozen', onClick && 'is-clickable', cls)}
+      style=${`${frameStyle || ''}${frameStyle ? ';' : ''}--bond-pct:${active ? 100 : minCount > 0 ? Math.round(Math.min(1, (members || 0) / minCount) * 100) : 0}%`} onClick=${onClick} title=${title || name} data-tier=${lit && tier > 0 ? tier : undefined}>
     <span class="bond__disc">
       ${frame ? html`<img src=${frame} alt="" hidden onError=${() => setBadFrame(frame)} />` : null}
       <span class="bond__core">
@@ -925,7 +925,7 @@ export function PhaseBanner({ title, sub, micro, tone = 'mint', mode = 'inline',
  * battleResultBox) picks the words, screens/game.js the moment (SETTLE). `pointer-events: none`: it never takes a click.
  * @param {{ title: any, sub?: any, micro?: string, tone?: 'mint'|'orange'|'red', duration?: number, onDone?: Function, perfect?: boolean }} props
  *   duration (ms) > 0 auto-hides then calls onDone. Re-key to replay.
- *   `perfect` is the 全员无伤 box (tone mint). A theme may paint a different picture there; the words stay.
+ *   `perfect` is the 完美作战 box (tone mint). A theme may paint a different picture there; the words stay.
  */
 export function ResultDialog({ title, sub, micro, tone = 'mint', duration = 2800, onDone, perfect = false }) {
   const [leaving, setLeaving] = useState(false);
@@ -1047,7 +1047,7 @@ export function placeholderFits(input, text) {
  *   disabled?: boolean, size?: 'md'|'lg'|'code'|string, icon?: string, class?: string, inputRef?: any, name?: string,
  *   ariaLabel?: string, modalFocus?: boolean }} props
  */
-export function TextField({ label, micro, value, onInput, onEnter, placeholder, placeholderShort, maxLength, transform, autoFocus, disabled, size = 'md', icon, class: cls, inputRef, name, hint, invalid, ariaLabel, modalFocus = false, type = 'text', autoComplete = 'off' }) {
+export function TextField({ label, micro, value, onInput, onEnter, placeholder, placeholderShort, maxLength, transform, autoFocus, disabled, size = 'md', icon, class: cls, inputRef, name, hint, invalid, ariaLabel, modalFocus = false }) {
   const localRef = useRef(null);
   const ref = inputRef || localRef;
   const composing = useRef(false);
@@ -1081,7 +1081,7 @@ export function TextField({ label, micro, value, onInput, onEnter, placeholder, 
     <span class="field__box brackets">
       ${icon ? html`<${Icon} name=${icon} class="field__icon" />` : null}
       <input id=${id} ref=${ref} class="field__input" name=${name} value=${value} placeholder=${phShort && placeholderShort ? placeholderShort : placeholder}
-        maxLength=${maxLength} disabled=${disabled} type=${type} autocomplete=${autoComplete} spellcheck=${false}
+        maxLength=${maxLength} disabled=${disabled} autocomplete="off" spellcheck=${false}
         aria-label=${ariaLabel} data-autofocus=${modalFocus ? '' : undefined}
         onInput=${handle}
         oncompositionstart=${() => { composing.current = true; }}

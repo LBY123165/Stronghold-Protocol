@@ -25,6 +25,8 @@ export class MatchSpDraft {
       g.order = g.order.filter((pid) => alive.some((p) => p.playerId === pid));
       g.playerIds = g.order.slice();
       g.picks = {};
+      g.taken = {};
+      g.cards = draft.cards;
       g.done = g.order.length === 0;
     }
     const untimed = this.soloUntimed;
@@ -133,7 +135,8 @@ export class MatchSpDraft {
     if (!card) return;
     s.picks[ps.playerId] = idx;
     if (g?.picks) g.picks[ps.playerId] = idx;
-    s.taken[idx] = ps.playerId;
+    if (!s.groups || s.groups.length <= 1) s.taken[idx] = ps.playerId;
+    if (g?.taken) g.taken[idx] = ps.playerId;
     try { applyCard(this, ps, card); } catch (e) { this.reportError(`applyCard ${card.id}`, e); }
     this.markPrivate(ps);
     this.markPublic();

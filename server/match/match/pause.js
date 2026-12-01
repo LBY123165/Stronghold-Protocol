@@ -136,5 +136,5 @@ export class MatchPause {
   }
 
   /** The field clocks' "now": frozen at the pause instant while paused. */
-  _clockNow() { return this.paused ? this._pausedAt : this.sched.gameNow(); }
+  _clockNow() { return this.paused ? this._pausedAt : (this.sched.gameNow ? this.sched.gameNow() : this.sched.now()); }
 }

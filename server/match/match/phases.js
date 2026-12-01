@@ -108,9 +108,13 @@ export class MatchPhases {
   }
 
   makeDraftGroups({ shuffle = true, players = this.order } = {}) {
+    const groupByPlayer = new Map();
+    for (const g of this.poolGroups || []) {
+      for (const pid of g.playerIds) groupByPlayer.set(pid, g.id);
+    }
     const byGroup = new Map();
     for (const ps of players) {
-      const gid = ps.poolGroup ?? 0;
+      const gid = ps.poolGroup ?? groupByPlayer.get(ps.playerId) ?? 0;
       let list = byGroup.get(gid);
       if (!list) { list = []; byGroup.set(gid, list); }
       list.push(ps.playerId);

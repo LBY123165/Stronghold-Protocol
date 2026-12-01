@@ -16,9 +16,19 @@ export class MatchUnite {
   uniteSkipVoteView() {
     const plan = this.unitePlan;
     if (this.phase !== PHASE.UNITE || !plan) return null;
-    const voters = this.alivePlayers().filter((p) => !p.botControlled && p.connected !== false).map((p) => p.playerId);
+    const voters = this.alivePlayers().filter((p) => !p.botControlled && (this.emergencyFrozen || p.connected !== false)).map((p) => p.playerId);
     const votes = [...(plan.skipVotes || [])].filter((id) => voters.includes(id));
     return { votes, needed: Math.floor(voters.length / 2) + 1, voters };
+  }
+
+  refreshUniteSkipVote() { return this._checkUniteSkipVote(); }
+
+  _checkUniteSkipVote() {
+    if (this.phase !== PHASE.UNITE || !this.unitePlan?.skipVotes) return false;
+    const view = this.uniteSkipVoteView();
+    if (!view || view.votes.length < view.needed) return false;
+    this._endUnite?.();
+    return true;
   }
 
   voteUniteSkip(ps) {
@@ -27,11 +37,7 @@ export class MatchUnite {
     if (!plan.skipVotes) plan.skipVotes = new Set();
     if (plan.skipVotes.has(ps.playerId)) return { error: 'ALREADY' };
     plan.skipVotes.add(ps.playerId);
-    const voters = this.alivePlayers().filter((p) => !p.botControlled && p.connected !== false);
-    const needed = Math.floor(voters.length / 2) + 1;
-    if (plan.skipVotes.size >= needed) {
-      this._endUnite?.();
-    } else {
+    if (!this._checkUniteSkipVote()) {
       this.markPublic();
     }
     return { ok: true };

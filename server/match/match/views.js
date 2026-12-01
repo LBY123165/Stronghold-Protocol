@@ -189,7 +189,25 @@ export class MatchViews {
         turn: this.spTurn(), picks: { ...s.picks }, taken: { ...s.taken }, untimed: !!s.untimed,
       };
     }
-    if (this.phase === PHASE.UNITE && this.unitePlan) v.unite = { helpers: this.unitePlan.helpers.map((p) => p.playerId), leakers: this.unitePlan.leakers.map((p) => p.playerId) };
+    if (this.phase === PHASE.UNITE && this.unitePlan) {
+      const round = this.unitePlan.round || 1;
+      const roundsMax = this.unitePlan.roundsMax || 5;
+      const sv = round < roundsMax ? this.uniteSkipVoteView?.() : null;
+      v.unite = {
+        helpers: this.unitePlan.helpers.map((p) => p.playerId),
+        leakers: this.unitePlan.leakers.map((p) => p.playerId),
+        round,
+        roundsMax,
+        skipVote: sv ? {
+          id: this.unitePlan.skipVoteId || `unite-${this.round}-${round}`,
+          eligible: sv.voters,
+          voters: sv.votes,
+          needed: sv.needed,
+          passed: sv.votes.length >= sv.needed,
+          open: true,
+        } : null,
+      };
+    }
     // SETTLE after a 联防: its outcome as data (settle.js uniteResultView; GitHub #235, PR #112) — { through, helpers,
     // leakers, losses: { playerId: the LP settlement charged this round } } — the client's result box reads the viewer's
     // own charge from it; absent when no 联防 resolved (the client then shows the round's own battle result)

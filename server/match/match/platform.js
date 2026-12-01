@@ -320,6 +320,14 @@ export class MatchPlatform {
     for (const v of this._viewers()) if (this.watchers.get(v.playerId) === `n:${ps.playerId}`) this._followScout(v);
     this.markPublic();
     if (this.teamLp != null) this._syncTeamLp();
+    if (this.bossPool && (this.phase === PHASE.FINAL_ASSAULT || this.phase === PHASE.HIDDEN_CORE)) {
+      const aliveCount = this.alivePlayers().length;
+      if (aliveCount > 0) {
+        this.bossPool.maxHp = Math.round(this.bossPool.maxHp * aliveCount / (aliveCount + 1));
+        this.bossPool.hp = Math.min(this.bossPool.maxHp, Math.round(this.bossPool.hp * aliveCount / (aliveCount + 1)));
+        this._broadcastPool?.();
+      }
+    }
     if (!this.alivePlayers().length) {
       // only eliminated spectators are left
       this.finish({ victory: false, reason: 'eliminated' });

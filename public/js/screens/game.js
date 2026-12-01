@@ -282,7 +282,7 @@ function MatchScreen() {
   const themePf = usePrefabPack(data.get('local')?.groups, playerSettings.uiTheme);
   const pfPack = themePf;
   // the 规程 look (its shop, layout and bond row under the top bar): 规程, or a theme with the 规程 interface (regLook)
-  const regView = regLook(data.get('config'), data.get('local')?.groups, playerSettings.uiTheme);
+  const regView = false; // 规程战斗界面统一使用盟约 UI (原: regLook(data.get('config'), data.get('local')?.groups, playerSettings.uiTheme))
   const pfBanners = packBanners(pfPack);
   const pfStill = playerSettings.themeMotion === false;
   const pfSpine = pfPack ? themePack(playerSettings.uiTheme)?.character || null : null;

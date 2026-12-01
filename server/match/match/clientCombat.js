@@ -145,7 +145,7 @@ export class MatchClientCombat {
     if (f.verifyJob) return;
     const lim = f.spec.timeLimit > 0 ? f.spec.timeLimit : 60;
     const at = f.startAt + Math.round((lim / this.gameSpeed) * 1000) + RESULT_GRACE_MS;
-    f.deadlineTimer = this.later(Math.max(0, at - this.sched.now()), () => {
+    f.deadlineTimer = this.later(Math.max(0, at - this._clockNow()), () => {
       f.deadlineTimer = null;
       if (f.done || f.mode !== 'client') return;
       this._runOnServer(f, 'timeout');

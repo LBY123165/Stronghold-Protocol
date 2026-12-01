@@ -552,7 +552,7 @@ export function ShopBar({ priv, editable, collapsed, refreshBusy = false, onColl
   const settings = useSettings();
   const themeCharacter = themePack(settings?.uiTheme)?.character || null;
   // the 规程 shop in 规程, and in every version with 乌萨斯齐心团 / 可露希尔 (§37.206)
-  const reg = regLook(data.get('config'), data.get('local')?.groups, settings?.uiTheme);
+  const reg = false; // 规程战斗界面统一使用盟约 UI (原: regLook(data.get('config'), data.get('local')?.groups, settings?.uiTheme))
   const groups = data.get('local')?.groups;
   const faceTheme = regChromeTheme(groups, settings?.uiTheme);
   const facePack = usePrefabPack(groups, faceTheme || null, { includeDefault: true });

@@ -194,7 +194,12 @@ export function TitleScreen() {
   useLang(); // re-render on a language switch
   const currentName = useStore((s) => s.me.name);
   const [name, setName] = useState(() => currentName || identity.loadName() || '');
-  const [password, setPassword] = useState('');
+  const [rememberPw, setRememberPw] = useState(() => {
+    try { return localStorage.getItem('sp_remember_pw') !== '0'; } catch { return true; }
+  });
+  const [password, setPassword] = useState(() => {
+    try { return localStorage.getItem('sp_remember_pw') !== '0' ? (localStorage.getItem('sp_saved_pw') || '') : ''; } catch { return ''; }
+  });
   const [registering, setRegistering] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
@@ -255,6 +260,11 @@ export function TitleScreen() {
             : result.error === 'INVALID_INPUT' ? t('用户名或密码格式不正确') : t('账号服务暂不可用');
         setAuthError(text); return;
       }
+      try {
+        localStorage.setItem('sp_remember_pw', rememberPw ? '1' : '0');
+        if (rememberPw) localStorage.setItem('sp_saved_pw', password);
+        else localStorage.removeItem('sp_saved_pw');
+      } catch { /* ignore */ }
       setAccountToken(result.token);
       enterSession(result.username || normalizeAccountName(name));
     } catch { setAuthError(t('账号服务暂不可用')); } finally { setAuthBusy(false); }
@@ -326,6 +336,17 @@ export function TitleScreen() {
         <${TextField} label=${t('密码')} micro="PASSWORD" size="lg" icon="key" value=${password} maxLength=${128} type="password"
           placeholder=${registering ? t('至少 8 位') : t('输入密码')} onInput=${setPassword} onEnter=${start}
           name="password" autoComplete=${registering ? 'new-password' : 'current-password'} />
+        <label class="title-remember" style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tx-2,rgba(255,255,255,.72));cursor:pointer;user-select:none;align-self:flex-start;">
+          <input type="checkbox" checked=${rememberPw} onChange=${(e) => {
+            const on = !!e.currentTarget.checked;
+            setRememberPw(on);
+            try {
+              localStorage.setItem('sp_remember_pw', on ? '1' : '0');
+              if (!on) localStorage.removeItem('sp_saved_pw');
+            } catch { /* ignore */ }
+          }} />
+          <span>${t('记住密码')}</span>
+        </label>
         ${authError ? html`<div class="title-auth-error" role="alert">${authError}</div>` : null}
         <${Button} variant="primary" size="xl" block=${true} iconRight="chevrons" disabled=${!valid || authBusy} loading=${authBusy} onClick=${start}>${registering ? t('注册并登录') : t('登录')}<//>
         <button type="button" class="title-auth-toggle" onClick=${() => { setRegistering(!registering); setAuthError(''); }}>
