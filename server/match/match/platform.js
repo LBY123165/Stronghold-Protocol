@@ -12,6 +12,8 @@ import { msg } from '../../../shared/i18n.js';
 import { ruleOption } from '../../../shared/plugins/rules.js';
 
 const GAME_TYPES = new Set(Object.keys(C2S).filter((t) => Object.hasOwn(C2S, t) && (t.startsWith('g.') || t.startsWith('b.'))));
+// 带宽应急保护 (docs/ASSET_CACHE.md): only watching/leaving stay usable while a match is frozen.
+const EMERGENCY_SAFE_TYPES = new Set(['g.watch', 'g.leave']);
 
 export class MatchPlatform {
   start() {
@@ -122,6 +124,7 @@ export class MatchPlatform {
       return this.clientCombat && msg && (msg.t === 'b.progress' || msg.t === 'b.result') ? OK : fail(ERR.WRONG_PHASE);
     }
     if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string' || !GAME_TYPES.has(msg.t)) return fail(ERR.BAD_MSG);
+    if (this.emergencyFrozen && !EMERGENCY_SAFE_TYPES.has(msg.t)) return fail(ERR.SERVER_EMERGENCY);
     let res;
     try {
       res = this._handle(ps, msg);
@@ -150,6 +153,7 @@ export class MatchPlatform {
    * @returns {{ ok: true } | { error: string, detail?: string }}
    */
   setLoadout(playerId, loadout, ops = undefined) {
+    if (this.emergencyFrozen) return fail(ERR.SERVER_EMERGENCY);
     const ps = this.players.get(playerId);
     if (!ps || ps.isBot || ps.left) return fail(ERR.NOT_IN_ROOM);
     const prep = this.phase === PHASE.PREP && ruleOption(this.rules, 'prepLoadout') === 'prep';
@@ -204,7 +208,9 @@ export class MatchPlatform {
       this.cancelSetupVote();
       // a paused solo battle resumes (the server takes the field over; nobody is left to resume it)
       this._resume();
-      if (this.clientCombat) this._authorityLost(ps, 'disconnect');
+      // 带宽应急保护 (docs/ASSET_CACHE.md): gameplay consequences of a frozen match's disconnects apply once, on recovery
+      if (this.emergencyFrozen) this._emergencyLostAuthorities.add(playerId);
+      else if (this.clientCombat) this._authorityLost(ps, 'disconnect');
       // a rehearsal this host was running falls back to the server (DESIGN §14; a no-op without tasks)
       this._rehearsalHostChanged();
       // 速查订阅不跨连接存活（重连后由 g.peek 重新打开）
@@ -263,7 +269,9 @@ export class MatchPlatform {
       this._peekForget(playerId);
       if (this.ended) return;
       this._resume();
-      if (this.clientCombat) this._authorityLost(ps, 'left');
+      // 带宽应急保护 (docs/ASSET_CACHE.md): gameplay consequences of a frozen match's departures apply once, on recovery
+      if (this.emergencyFrozen) this._emergencyLostAuthorities.add(playerId);
+      else if (this.clientCombat) this._authorityLost(ps, 'left');
       // a rehearsal the departed seat was running falls back to the server (DESIGN §14; a no-op without tasks)
       this._rehearsalHostChanged();
       this.markPublic();
@@ -271,6 +279,7 @@ export class MatchPlatform {
         this.finish({ victory: false, reason: 'abandoned' });
         return;
       }
+      if (this.emergencyFrozen) { this._emergencyLeaves.add(playerId); return; }
       this._quit(ps);
     });
   }

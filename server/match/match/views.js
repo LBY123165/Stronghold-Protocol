@@ -117,6 +117,8 @@ export class MatchViews {
       combatMode: this.clientCombat ? 'client' : 'server',
       // solo pause (g.pause, DESIGN §14): the battle, its field clock and every deadline are frozen while true
       paused: !!this.paused,
+      // 带宽应急保护 (docs/ASSET_CACHE.md): publish the frozen state immediately; omitted on a normal snapshot.
+      ...(this.emergencyFrozen ? { emergencyFrozen: true, emergencyFrozenAt: this.emergencyFrozenAt, emergencyReason: this.emergencyReason } : {}),
       players: this.order.map((ps) => ({
         playerId: ps.playerId,
         seat: ps.seat,

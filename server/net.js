@@ -229,9 +229,9 @@ export class SessionRegistry {
    * @param {number} [now]
    * @returns {Session[]}
    */
-  sweep(now = this.now()) {
+  sweep(now = this.now(), isExempt = null) {
     const out = [];
-    for (const s of this.byPlayerId.values()) if (this.isExpired(s, now)) out.push(s);
+    for (const s of this.byPlayerId.values()) if (this.isExpired(s, now) && !isExempt?.(s)) out.push(s);
     for (const s of out) this.remove(s);
     return out;
   }
@@ -291,6 +291,7 @@ export function encode(msg) {
 }
 
 const onSendDone = (err) => { void err; }; // errors surface through the socket's 'error'/'close' events
+const emergencySockets = new WeakSet();
 
 /**
  * Send an already-encoded frame. Skips when the socket is not OPEN, when `droppable` and the socket is
@@ -304,7 +305,7 @@ export function sendRaw(ws, data, { droppable = false } = {}) {
   if (!ws || ws.readyState !== WS_OPEN || typeof data !== 'string') return false;
   try {
     const queued = ws.bufferedAmount;
-    if (queued > NET_DEFAULTS.hardBufferBytes) { ws.terminate(); return false; }
+    if (queued > NET_DEFAULTS.hardBufferBytes) { if (!emergencySockets.has(ws)) ws.terminate(); return false; }
     if (droppable && queued > NET_DEFAULTS.snapDropBytes) return false;
     ws.send(data, onSendDone);
     return true;
@@ -519,6 +520,7 @@ class Connection {
     this.key = addr.key;
     this.openedAt = now;
     this.alive = true;
+    this.pendingPingAt = null;
     /** @type {Session | null} */
     this.session = null;
     this.bucket = new TokenBucket(opts.ratePerSec, opts.rateBurst, now);
@@ -562,6 +564,7 @@ export class Network {
     /** @type {Map<string, number>} open sockets per client network key */
     this.connsPerKey = new Map();
     this.closed = false;
+    this.emergency = { active: false, reason: null, since: 0, retryAt: 0 };
     this.heartbeatTimer = setInterval(() => this.heartbeat(), this.opts.heartbeatMs);
     this.heartbeatTimer.unref?.();
     const sweepMs = Math.max(20, Math.min(15_000, Math.floor(this.opts.reconnectWindowMs / 4)));
@@ -608,13 +611,50 @@ export class Network {
     ws.on('message', (data, isBinary) => {
       try { this.onFrame(conn, data, isBinary); } catch (e) { this.log.error('[net] frame handler crashed', e); }
     });
-    ws.on('pong', () => { conn.alive = true; if (conn.session && conn.session.ws === ws) conn.session.lastSeen = this.now(); });
+    ws.on('pong', () => { conn.alive = true; conn.pendingPingAt = null; if (conn.session && conn.session.ws === ws) conn.session.lastSeen = this.now(); });
     ws.on('error', (e) => { this.log.debug?.('[net] socket error', e?.code || e?.message); });
     ws.on('close', () => { try { this.onClose(conn); } catch (e) { this.log.error('[net] close handler crashed', e); } });
   }
 
   /** @param {Connection} conn @param {object} msg */
   reply(conn, msg) { return send(conn.ws, msg); }
+
+  /** 带宽应急 (docs/ASSET_CACHE.md): tell every socket; existing players stay connected. */
+  setEmergency(state) {
+    const wasActive = this.emergency.active;
+    const prevSince = this.emergency.since;
+    const active = !!state.active;
+    const now = this.now();
+    this.emergency = { active, reason: active ? (state.reason || 'bandwidth') : null,
+      since: active ? (state.startedAt || state.since || now) : 0, retryAt: active ? (state.retryAt || 0) : 0 };
+    if (wasActive && !active && prevSince) {
+      const elapsed = Math.max(0, now - prevSince);
+      for (const s of this.registry.byTokenMap.values()) {
+        if (!s.connected && this.handler.allowEmergencyResume?.(s)) s.disconnectedAt += elapsed;
+      }
+    }
+    for (const [ws, conn] of this.conns.entries()) {
+      if (conn.closing) continue;
+      if (active && conn.session && this.handler.allowEmergencyResume?.(conn.session)) emergencySockets.add(ws);
+      else emergencySockets.delete(ws);
+      try { this.reply(conn, { t: 'm.emergency', ...this.emergency }); } catch { /* socket gone */ }
+    }
+  }
+
+  /** Gameplay-connection backlog summary for the bandwidth controller. */
+  congestion() {
+    const now = this.now();
+    let delayedHeartbeats = 0;
+    const delayedNetworks = new Set();
+    for (const conn of this.conns.values()) {
+      if (conn.closing || !conn.session) continue;
+      if (conn.pendingPingAt != null && now - conn.pendingPingAt > 3000) {
+        delayedHeartbeats++;
+        delayedNetworks.add(conn.session.limitKey || conn.session.addr || conn.session.playerId);
+      }
+    }
+    return { delayedHeartbeats, impairedNetworks: delayedNetworks.size };
+  }
 
   /** @param {Connection} conn */
   onFrame(conn, data, isBinary) {
@@ -729,6 +769,10 @@ export class Network {
     const repeat = !!session;
     if (!session) {
       session = account ? this.registry.byAccount(account.id) : msg.token ? this.registry.byToken(msg.token) : null;
+      if (this.emergency.active && (!session || !this.handler.allowEmergencyResume?.(session))) {
+        this.reply(conn, errorMsg(ERR.SERVER_EMERGENCY, rid));
+        return;
+      }
       if (session) {
         if (!account && session.connected && session.ws && session.ws !== conn.ws
           && (msg.noReplace || (Number.isFinite(msg.claimAt) && session.claimAt != null && msg.claimAt > session.claimAt))) {
@@ -774,7 +818,7 @@ export class Network {
 
     let extra = null;
     try { extra = this.handler.welcomeInfo?.() ?? null; } catch (e) { this.log.error('[net] welcomeInfo crashed', e); }
-    const welcome = { ...(extra && typeof extra === 'object' ? extra : null), ...(account ? { accountSkins: account.skins || {} } : null), t: 'welcome', playerId: session.playerId, token: session.token, name: session.name, serverNow: now, version: PROTOCOL_VERSION, resumed };
+    const welcome = { ...(extra && typeof extra === 'object' ? extra : null), ...(account ? { accountSkins: account.skins || {} } : null), ...(this.emergency.active ? { emergency: this.emergency } : null), t: 'welcome', playerId: session.playerId, token: session.token, name: session.name, serverNow: now, version: PROTOCOL_VERSION, resumed };
     if (session.aiTakeoverFrom) { welcome.takeoverFrom = session.aiTakeoverFrom; session.aiTakeoverFrom = null; }
     if (validRid(rid)) welcome.rid = rid;
     this.reply(conn, welcome);
@@ -857,8 +901,17 @@ export class Network {
         conn.close(CLOSE.HELLO_TIMEOUT, 'hello timeout');
         return;
       }
-      if (!conn.alive) { conn.ws.terminate(); return; }
+      if (!conn.alive) {
+        if (this.emergency.active && conn.session && this.handler.allowEmergencyResume?.(conn.session)) {
+          conn.pendingPingAt ??= now;
+          conn.ws.ping();
+          return;
+        }
+        conn.ws.terminate();
+        return;
+      }
       conn.alive = false;
+      conn.pendingPingAt ??= now;
       conn.ws.ping();
     } catch (e) {
       this.log.debug?.('[net] heartbeat error', e?.message);
@@ -868,7 +921,7 @@ export class Network {
   /** Purge expired sessions and tell the handler. */
   sweep() {
     let expired;
-    try { expired = this.registry.sweep(this.now()); } catch (e) { this.log.error('[net] sweep crashed', e); return; }
+    try { expired = this.registry.sweep(this.now(), (s) => this.emergency.active && this.handler.allowEmergencyResume?.(s)); } catch (e) { this.log.error('[net] sweep crashed', e); return; }
     for (const s of expired) {
       try { this.handler.onExpire?.(s); } catch (e) { this.log.error('[net] onExpire crashed', e); }
     }
