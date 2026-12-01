@@ -13,6 +13,14 @@ import { msg } from '../../../shared/i18n.js';
 import { onStartUnite } from '../botEmotes.js';
 
 export class MatchUnite {
+  uniteSkipVoteView() {
+    const plan = this.unitePlan;
+    if (this.phase !== PHASE.UNITE || !plan) return null;
+    const voters = this.alivePlayers().filter((p) => !p.botControlled && p.connected !== false).map((p) => p.playerId);
+    const votes = [...(plan.skipVotes || [])].filter((id) => voters.includes(id));
+    return { votes, needed: Math.floor(voters.length / 2) + 1, voters };
+  }
+
   voteUniteSkip(ps) {
     if (this.phase !== PHASE.UNITE || !this.unitePlan) return { error: 'WRONG_PHASE' };
     const plan = this.unitePlan;
