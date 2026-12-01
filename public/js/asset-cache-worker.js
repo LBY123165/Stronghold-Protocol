@@ -1,3 +1,4 @@
+/* global importScripts, zip */
 // The ZIP stays a File/Blob. Only one bounded entry is decompressed and hashed at a time.
 // Disk IO, downloads, deep verification and ZIP work all run off the UI thread.
 importScripts('/vendor/zip-native.min.js');
