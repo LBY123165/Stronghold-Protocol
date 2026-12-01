@@ -30,6 +30,7 @@
 // to /shared/x.js (URL resolution clamps at the root); under Node it resolves to <repo>/shared.
 
 import { PROTOCOL_VERSION, ERR_TEXT } from '../../shared/constants.js';
+import { encodeWire, decodeWire, WIRE_VERSION } from '../../shared/wireCodec.js';
 import { validateC2S } from '../../shared/protocol.js';
 import { N_ } from '../../shared/i18n.js';
 import { STATE_DELTA_VERSION, StateReceiver } from '../../shared/stateDelta.js';
@@ -393,7 +394,7 @@ export class Net {
     const rid = this._nextRid();
     // `delta` says this build decodes `m.state` frames (shared/stateDelta.js). A server that does not speak it ignores
     // the field, and the client then keeps receiving the plain m.public / m.private frames it always got.
-    const msg = { t: 'hello', rid, name: this.name, version: PROTOCOL_VERSION, delta: STATE_DELTA_VERSION };
+    const msg = { t: 'hello', rid, name: this.name, version: PROTOCOL_VERSION, wire: WIRE_VERSION, delta: STATE_DELTA_VERSION };
     // 账号 (docs/ACCOUNT.md): an account token authenticates the seat for cross-device reconnect
     try { const accountToken = this.getAccountToken(); if (typeof accountToken === 'string' && accountToken.length > 0 && accountToken.length <= 128) msg.accountToken = accountToken; } catch { /* no account */ }
     let token = null;
@@ -530,7 +531,7 @@ export class Net {
     const ws = this.ws;
     if (!ws || ws.readyState !== WS_OPEN) return false;
     try {
-      ws.send(JSON.stringify(obj));
+      ws.send(JSON.stringify(this.wireVersion === WIRE_VERSION ? encodeWire(obj, 'c2s') : obj));
       return true;
     } catch (err) {
       console.warn('[net] send failed', err);
@@ -590,6 +591,7 @@ export class Net {
     let msg;
     try {
       msg = JSON.parse(typeof data === 'string' ? data : String(data));
+      if (Array.isArray(msg)) msg = decodeWire(msg, 's2c');
     } catch {
       console.warn('[net] dropped non-JSON frame');
       return;
@@ -618,6 +620,7 @@ export class Net {
     const isHelloError = t === 'error' && rid != null && rid === this._helloRid;
 
     if (t === 'welcome') {
+      this.wireVersion = msg.wire === WIRE_VERSION ? WIRE_VERSION : 0;
       // A local ownership election can revoke a token after its hello went onto the wire.
       // Do not publish or persist that stale welcome, even if the server had already accepted it.
       if (this._helloToken !== this.getToken()) { this.reconnectNow(); return; }
