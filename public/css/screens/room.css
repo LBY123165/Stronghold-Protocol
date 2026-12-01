@@ -160,6 +160,14 @@
 .rs-key--solo { height: auto; min-height: max(.56rem, 32px, calc(34px * var(--sp-ui, 1))); padding-block: 2px; }
 
 /* ---- seats: a tall card (strip, portrait, state) and the name plate under it ---------------------------------- */
+.rs-opts__caps { display: inline-flex; gap: .3rem; flex-wrap: wrap; }
+.rs-opts__cap {
+  min-width: 2rem; padding: .15rem .5rem; border-radius: .4rem;
+  border: 1px solid rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .05);
+  color: inherit; font: inherit; cursor: pointer;
+}
+.rs-opts__cap.is-on { border-color: #f2c94c; color: #f2c94c; background: rgba(242, 201, 76, .12); }
+.rs-opts__cap:disabled { opacity: .6; cursor: default; }
 .rs-seats {
   flex: 1 1 auto;
   min-height: 0;
