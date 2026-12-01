@@ -13,6 +13,22 @@ import { msg } from '../../../shared/i18n.js';
 import { onStartUnite } from '../botEmotes.js';
 
 export class MatchUnite {
+  voteUniteSkip(ps) {
+    if (this.phase !== PHASE.UNITE || !this.unitePlan) return { error: 'WRONG_PHASE' };
+    const plan = this.unitePlan;
+    if (!plan.skipVotes) plan.skipVotes = new Set();
+    if (plan.skipVotes.has(ps.playerId)) return { error: 'ALREADY' };
+    plan.skipVotes.add(ps.playerId);
+    const voters = this.alivePlayers().filter((p) => !p.botControlled && p.connected !== false);
+    const needed = Math.floor(voters.length / 2) + 1;
+    if (plan.skipVotes.size >= needed) {
+      this._endUnite?.();
+    } else {
+      this.markPublic();
+    }
+    return { ok: true };
+  }
+
   startUnite(plan) {
     if (this.clientCombat) { this._startUniteClient(plan); return; }
     this.phase = PHASE.UNITE;

@@ -50,6 +50,7 @@ export class MatchIntents {
       case 'g.offerRefresh': return this.requestOfferRefresh(ps, msg.offerId, msg.idx, msg);
       case 'g.ready': return ps.setReady(!!msg.ready);
       case 'g.emote': return this.emote(ps, msg.id);
+      case 'g.uniteSkipVote': return this.voteUniteSkip(ps);
       // playerId: the player tapped (a shared field names two) — the watch preference (item 56)
       case 'g.watch': return this.watch(ps, msg.fieldId, msg.playerId ?? null);
       // 「同盟盟约速查」浮窗：订阅 / 解除其按观众裁剪的干员名单

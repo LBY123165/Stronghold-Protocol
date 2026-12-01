@@ -9,6 +9,7 @@ import { generateDraft, applyCard, bountyBattles, isMultiRoundBounty, bountyCard
 import { onPickCard } from '../botEmotes.js';
 import { weightedPick } from '../waves.js';
 import { OK, fail, DELAYS } from './common.js';
+import { installDraftFacade } from './phases.js';
 
 /** Cards of the personal choice (PRTS 卫戍协议：盟约 下半 §法术 教鞭: "于3个战术特训的悬赏任务中选择一项"). */
 const PERSONAL_OFFER_SIZE = 3;
@@ -19,69 +20,94 @@ export class MatchSpDraft {
     const alive = this.alivePlayers();
     if (!draft || !alive.length) { this.beforePrepOffers(); return; }
     this.phase = PHASE.SP_DRAFT;
-    let order = alive.map((p) => p.playerId);
-    if (!this.isSolo) this.rngDraft.shuffle(order);
-    // 「AI 队友最后选择」 (GitHub #338): humans before AI seats, after the same shuffle (MatchPhases.humansFirst)
-    order = this.humansFirst(order);
-    // untimed: solo and any single-human match (soloUntimed); the co-op order / 6 cards stay
+    const groups = this.makeDraftGroups({ shuffle: true, players: alive });
+    for (const g of groups) {
+      g.order = g.order.filter((pid) => alive.some((p) => p.playerId === pid));
+      g.playerIds = g.order.slice();
+      g.picks = {};
+      g.done = g.order.length === 0;
+    }
     const untimed = this.soloUntimed;
-    this.sp = { ...draft, order, idx: 0, picks: {}, taken: {}, untimed, turnDeadline: 0 };
+    this.sp = installDraftFacade({ ...draft, groups, picks: {}, taken: {}, untimed });
     this.setDeadline(0);
-    this.startSpTurn();
+    for (const g of groups) this.startSpTurn(g);
     this.markPublic();
   }
 
-  spTurn() {
-    const s = this.sp;
-    if (!s) return null;
-    return s.order[s.idx] ?? null;
+  spGroup(playerId = null) {
+    const groups = this.sp?.groups || [];
+    return playerId == null ? groups[0] || null : groups.find((g) => g.playerIds.includes(playerId)) || null;
+  }
+
+  spTurn(g = this.spGroup()) {
+    if (!g) return null;
+    return g.order[g.idx] ?? null;
   }
 
   spCardAvailable(card) { return !!card && this.sp?.taken[card.idx] == null && (card.kind !== 'item' || this.itemPool.canGain(card.id)); }
 
-  startSpTurn() {
+  startSpTurn(g = this.spGroup()) {
     const s = this.sp;
-    this.cancel(this._turnTimer);
-    this._turnTimer = null;
-    while (s.idx < s.order.length) { // loop-cap: draft order
-      const ps = this.players.get(s.order[s.idx]);
+    if (!s || !g) return;
+    this.cancel(g._turnTimer);
+    g._turnTimer = null;
+    while (g.idx < g.order.length) { // loop-cap: draft order
+      const ps = this.players.get(g.order[g.idx]);
       if (ps && ps.alive && s.picks[ps.playerId] == null) break;
-      s.idx++;
+      g.idx++;
     }
     const available = s.cards.filter(c => this.spCardAvailable(c)).map(c => c.idx);
-    if (s.idx >= s.order.length || !available.length) { this.setDeadline(0); this.later(0, () => this.finishSpDraft()); return; }
-    const token = ++this._turnToken;
+    if (g.idx >= g.order.length || !available.length) {
+      g.turnDeadline = 0;
+      g.done = true;
+      if (s.groups.length === 1) this.setDeadline(0);
+      if (s.groups.every((x) => x.done) && !s.finishPending) {
+        s.finishPending = true;
+        this.later(0, () => {
+          if (this.sp === s && this.phase === PHASE.SP_DRAFT && s.groups.every((x) => x.done)) this.finishSpDraft();
+        });
+      }
+      this.markPublic();
+      return;
+    }
+    const token = ++g._turnToken;
     if (!s.untimed) {
-      const first = s.idx === 0;
+      const first = g.idx === 0;
       const secs = this.isSolo && this.gd.config.version?.rules?.soloTimed ? 150 : first ? this.gd.timer('spFirst') : this.gd.timer('spTurn');
-      this.setDeadline(secs, () => {
-        if (this.phase !== PHASE.SP_DRAFT || token !== this._turnToken) return;
-        const ps = this.players.get(this.spTurn());
+      const ms = this.scaled(secs * 1000);
+      g.turnDeadline = this.sched.now() + ms;
+      const expire = () => {
+        if (this.phase !== PHASE.SP_DRAFT || token !== g._turnToken) return;
+        const ps = this.players.get(this.spTurn(g));
         if (!ps) return;
         const avail = s.cards.filter(c => this.spCardAvailable(c)).map(c => c.idx);
-        if (!avail.length) { this.finishSpDraft(); return; }
+        if (!avail.length) { g.done = true; this.startSpTurn(g); return; }
         this._applyCard(ps, avail[Math.floor(this.rngDraft() * avail.length)]);
-      });
-      s.turnDeadline = this.deadline;
+      };
+      if (s.groups.length === 1) { this.setDeadline(secs, expire); g.turnDeadline = this.deadline; }
+      else g._turnTimer = this.later(ms, expire);
     } else {
-      this.setDeadline(0);
+      g.turnDeadline = 0;
+      if (s.groups.length === 1) this.setDeadline(0);
     }
-    const cur = this.players.get(this.spTurn());
-    if (cur && cur.botControlled) this.scheduleSpBot();
+    const cur = this.players.get(this.spTurn(g));
+    if (cur && cur.botControlled) this.scheduleSpBot(g);
     this.markPublic();
   }
 
-  scheduleSpBot() {
-    const token = this._turnToken;
-    this.later(this.scaled(DELAYS.BOT_ACTION), () => {
-      if (this.phase !== PHASE.SP_DRAFT || token !== this._turnToken || !this.sp) return;
-      const ps = this.players.get(this.spTurn());
+  scheduleSpBot(g = this.spGroup()) {
+    if (!g) return;
+    const token = g._turnToken;
+    this.cancel(g._botTimer);
+    g._botTimer = this.later(this.scaled(DELAYS.BOT_ACTION), () => {
+      if (this.phase !== PHASE.SP_DRAFT || token !== g._turnToken || !this.sp) return;
+      const ps = this.players.get(this.spTurn(g));
       if (!ps || !ps.botControlled) return;
       const avail = this.sp.cards.filter(c => this.spCardAvailable(c)).map(c => c.idx);
       if (!avail.length) return;
       const fallback = () => this._applyCard(ps, this.botFor(ps).pickCard(this, ps, this.sp.cards, avail));
       if (this.botFor(ps).decide?.(this, ps, { kind: 'card',
-        valid: () => this.phase === PHASE.SP_DRAFT && token === this._turnToken,
+        valid: () => this.phase === PHASE.SP_DRAFT && token === g._turnToken,
         complete: () => this.sp?.picks[ps.playerId] != null, fallback })) return;
       fallback();
     });
@@ -91,7 +117,8 @@ export class MatchSpDraft {
     if (this.phase !== PHASE.SP_DRAFT || !this.sp) return fail(ERR.WRONG_PHASE);
     if (!ps.alive) return fail(ERR.ELIMINATED);
     if (this.sp.picks[ps.playerId] != null) return fail(ERR.ALREADY);
-    if (this.spTurn() !== ps.playerId) return fail(ERR.NOT_YOUR_TURN);
+    const g = this.spGroup(ps.playerId);
+    if (!g || this.spTurn(g) !== ps.playerId) return fail(ERR.NOT_YOUR_TURN);
     if (!Number.isInteger(idx) || idx < 0 || idx >= this.sp.cards.length) return fail(ERR.BAD_TARGET);
     if (!this.spCardAvailable(this.sp.cards[idx])) return fail(ERR.SOLD_OUT);
     this._applyCard(ps, idx);
@@ -101,20 +128,22 @@ export class MatchSpDraft {
   _applyCard(ps, idx) {
     const s = this.sp;
     if (!s || s.picks[ps.playerId] != null || !this.spCardAvailable(s.cards[idx])) return;
+    const g = this.spGroup(ps.playerId);
     const card = s.cards[idx];
     if (!card) return;
     s.picks[ps.playerId] = idx;
+    if (g?.picks) g.picks[ps.playerId] = idx;
     s.taken[idx] = ps.playerId;
     try { applyCard(this, ps, card); } catch (e) { this.reportError(`applyCard ${card.id}`, e); }
     this.markPrivate(ps);
     this.markPublic();
     onPickCard(this, ps, card); // AI bots say "思考" when they take a bounty (enabled by default; SP_BOT_EMOTES=0 silences it)
-    this.startSpTurn();
+    this.startSpTurn(g);
   }
 
   finishSpDraft() {
     if (this.phase !== PHASE.SP_DRAFT) return;
-    this.cancel(this._turnTimer);
+    for (const g of this.sp?.groups || []) { this.cancel(g._turnTimer); this.cancel(g._botTimer); }
     this._turnTimer = null;
     this.beforePrepOffers();
   }

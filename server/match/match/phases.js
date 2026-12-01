@@ -15,6 +15,18 @@ import { LEGACY_BOT } from '../botStrategyContract.js';
 import { diySlot, diySlotIds } from '../../../shared/diy.js';
 import { botPickDiy, checkDiyBring, defaultDiyBring } from '../../../shared/diyBring.js';
 
+export function installDraftFacade(stage, fields = ['order', 'idx', 'turnDeadline', 'skipsLeft']) {
+  for (const field of fields) {
+    Object.defineProperty(stage, field, {
+      enumerable: true,
+      configurable: true,
+      get() { return this.groups[0]?.[field]; },
+      set(value) { if (this.groups[0]) this.groups[0][field] = value; },
+    });
+  }
+  return stage;
+}
+
 export class MatchPhases {
   enterInfoCheck() {
     this.phase = PHASE.INFO_CHECK;
@@ -81,19 +93,47 @@ export class MatchPhases {
     this.phase = PHASE.BAND_DRAFT;
     // The opening is settled, so no reroll cooldown outlives this phase.
     this._rerollStartAt.clear();
-    let order = this.order.map((p) => p.playerId);
-    if (!this.isSolo) this.rngDraft.shuffle(order);
-    order = this.humansFirst(order);
+    const groups = this.makeDraftGroups({ shuffle: true });
     const skips = this.isSolo ? 0 : this.gd.bandDraft.skipsPerPlayer;
+    for (const g of groups) g.skipsLeft = Object.fromEntries(g.order.map((pid) => [pid, skips]));
     const untimed = this.soloUntimed;
-    this.draft = {
-      order, idx: 0, picks: {}, skipsLeft: Object.fromEntries(order.map((pid) => [pid, skips])), untimed, turnDeadline: 0,
+    this.draft = installDraftFacade({
+      groups, picks: {}, untimed,
       /** playerId → the strategy highlighted in the draft screen (g.bandFocus) */
       focus: new Map(),
-    };
+    });
     this.setDeadline(0);
-    this.startDraftTurn();
+    for (const g of groups) this.startDraftTurn(g);
     this.markPublic();
+  }
+
+  makeDraftGroups({ shuffle = true, players = this.order } = {}) {
+    const byGroup = new Map();
+    for (const ps of players) {
+      const gid = ps.poolGroup ?? 0;
+      let list = byGroup.get(gid);
+      if (!list) { list = []; byGroup.set(gid, list); }
+      list.push(ps.playerId);
+    }
+    const groups = [];
+    for (const [gid, pids] of [...byGroup.entries()].sort((a, b) => a[0] - b[0])) {
+      let order = pids.slice();
+      if (shuffle && !this.isSolo) this.rngDraft.shuffle(order);
+      order = this.humansFirst(order);
+      groups.push({
+        id: gid,
+        playerIds: order.slice(),
+        order,
+        idx: 0,
+        picks: {},
+        turnDeadline: 0,
+        done: false,
+        _turnToken: 0,
+        _turnTimer: null,
+        _botTimer: null,
+      });
+    }
+    return groups;
   }
 
   /**
@@ -112,55 +152,76 @@ export class MatchPhases {
     return [...order.filter((pid) => !bot(pid)), ...order.filter(bot)];
   }
 
-  draftTurn() {
-    const d = this.draft;
-    if (!d) return null;
-    return d.order[d.idx] ?? null;
+  clearDraftGroupTimer(g) {
+    if (!g) return;
+    this.cancel(g._turnTimer);
+    g._turnTimer = null;
+    this.cancel(g._botTimer);
+    g._botTimer = null;
+  }
+
+  draftGroup(playerId = null) {
+    const groups = this.draft?.groups || [];
+    return playerId == null ? groups[0] || null : groups.find((g) => g.playerIds.includes(playerId)) || null;
+  }
+
+  draftTurn(g = this.draftGroup()) {
+    if (!g) return null;
+    return g.order[g.idx] ?? null;
   }
 
   /** Real ms of one strategy-draft turn (BAND_TURN_SECONDS × timerScale). */
   bandTurnMs() { return this.scaled(BAND_TURN_SECONDS * 1000); }
 
-  startDraftTurn() {
+  startDraftTurn(g = this.draftGroup()) {
     const d = this.draft;
-    this.cancel(this._turnTimer);
-    this._turnTimer = null;
-    if (this.test) this.setDeadline(0);
-    while (d.idx < d.order.length && d.picks[d.order[d.idx]]) d.idx++; // loop-cap: draft order
-    if (d.idx >= d.order.length) {
-      d.turnDeadline = 0;
-      this.deadline = 0;
-      this.later(0, () => this.finishBandDraft(false));
+    if (!d || !g) return;
+    this.cancel(g._turnTimer);
+    g._turnTimer = null;
+    if (this.test && d.groups.length === 1) this.setDeadline(0);
+    while (g.idx < g.order.length && d.picks[g.order[g.idx]]) g.idx++; // loop-cap: draft order
+    if (g.idx >= g.order.length) {
+      g.turnDeadline = 0;
+      g.done = true;
+      this.deadline = d.groups.length === 1 ? 0 : this.deadline;
+      if (d.groups.every((x) => x.done) && !d.finishPending) {
+        d.finishPending = true;
+        this.later(0, () => {
+          if (this.draft === d && this.phase === PHASE.BAND_DRAFT && d.groups.every((x) => x.done)) this.finishBandDraft(false);
+        });
+      }
+      this.markPublic();
       return;
     }
-    const token = ++this._turnToken;
+    const token = ++g._turnToken;
     if (!d.untimed) {
       const ms = this.bandTurnMs();
-      d.turnDeadline = this.sched.now() + ms;
-      // the step's countdown IS the turn's (one number everywhere)
-      this.deadline = d.turnDeadline;
+      g.turnDeadline = this.sched.now() + ms;
+      this.deadline = d.groups.length === 1 ? g.turnDeadline : 0;
       const expire = () => {
-        if (this.phase !== PHASE.BAND_DRAFT || token !== this._turnToken) return;
-        const pid = this.draftTurn();
+        if (this.phase !== PHASE.BAND_DRAFT || token !== g._turnToken) return;
+        const pid = this.draftTurn(g);
         if (pid) this._applyBand(this.players.get(pid), this.timeoutBand(pid));
       };
-      if (this.test) { this.setDeadline(ms / 1000 / (this.timerScale || 1), expire); d.turnDeadline = this.deadline; }
-      else this._turnTimer = this.later(ms, expire);
+      if (this.test && d.groups.length === 1) { this.setDeadline(ms / 1000 / (this.timerScale || 1), expire); g.turnDeadline = this.deadline; }
+      else g._turnTimer = this.later(ms, expire);
     } else {
-      d.turnDeadline = 0;
+      g.turnDeadline = 0;
       this.deadline = 0;
     }
-    const cur = this.players.get(this.draftTurn());
-    if (cur && cur.botControlled) this.scheduleBandBot();
+    const cur = this.players.get(this.draftTurn(g));
+    if (cur && cur.botControlled) this.scheduleBandBot(g, cur);
     this.markPublic();
   }
 
   /** An AI seat's (or an AI 托管 seat's) turn: it picks at once (user playtest #4 item 4 — nobody waits on the AI). */
-  scheduleBandBot() {
-    const token = this._turnToken;
-    this.later(0, () => {
-      if (this.phase !== PHASE.BAND_DRAFT || token !== this._turnToken) return;
-      const ps = this.players.get(this.draftTurn());
+  scheduleBandBot(g = this.draftGroup()) {
+    if (!g) return;
+    const token = g._turnToken;
+    this.cancel(g._botTimer);
+    g._botTimer = this.later(0, () => {
+      if (this.phase !== PHASE.BAND_DRAFT || token !== g._turnToken) return;
+      const ps = this.players.get(this.draftTurn(g));
       if (!ps || !ps.botControlled) return;
       // a co-op seat gone before its pick has no game of its own to play: whatever strategy plays the AI seats, it drafts
       // by the team's rule (botPickBand's departedWeight: Touch while nobody else holds it, never 歌利亚; §37.65)
@@ -235,7 +296,8 @@ export class MatchPhases {
   pickBand(ps, bandId) {
     if (this.phase !== PHASE.BAND_DRAFT || !this.draft) return fail(ERR.WRONG_PHASE);
     if (this.draft.picks[ps.playerId]) return fail(ERR.ALREADY);
-    if (this.draftTurn() !== ps.playerId) return fail(ERR.NOT_YOUR_TURN);
+    const g = this.draftGroup(ps.playerId);
+    if (!g || this.draftTurn(g) !== ps.playerId) return fail(ERR.NOT_YOUR_TURN);
     if (typeof bandId !== 'string' || !this.gd.bandAllowed(bandId)) return fail(ERR.BAD_TARGET);
     if (this.bandTaken(bandId, ps.playerId)) return fail(ERR.BAD_TARGET, '队友已选'); // i18n-ignore: developer detail (players see ERR_TEXT)
     this._applyBand(ps, bandId);
@@ -245,28 +307,31 @@ export class MatchPhases {
   _applyBand(ps, bandId, { dedupe = false } = {}) {
     const d = this.draft;
     if (!d || !ps || d.picks[ps.playerId]) return;
+    const g = this.draftGroup(ps.playerId);
     let id = this.gd.bandAllowed(bandId) ? bandId : this.defaultBand(ps.playerId);
     if (dedupe && this.bandTaken(id, ps.playerId)) id = this.gd.bandIds().find((b) => !this.bandTaken(b, ps.playerId)) || id;
     d.picks[ps.playerId] = id;
+    if (g?.picks) g.picks[ps.playerId] = id;
     ps.bandId = id;
     // the strategy's starting LP is a living seat's: one gone before its pick (its turn is the AI's) keeps the 0 it left
     // with (_quit), in m.public and the result as well (§37.65)
     if (ps.alive) ps.lp = this.gd.startLp(id);
     this.markPrivate(ps);
     this.markPublic();
-    this.startDraftTurn();
+    this.startDraftTurn(g);
   }
 
   skipBand(ps) {
     if (this.phase !== PHASE.BAND_DRAFT || !this.draft) return fail(ERR.WRONG_PHASE);
     const d = this.draft;
+    const g = this.draftGroup(ps.playerId);
     if (this.isSolo) return fail(ERR.WRONG_PHASE, 'no skip in solo');
     if (d.picks[ps.playerId]) return fail(ERR.ALREADY);
-    if (this.draftTurn() !== ps.playerId) return fail(ERR.NOT_YOUR_TURN);
-    if (!(d.skipsLeft[ps.playerId] > 0)) return fail(ERR.ALREADY, 'no skip left');
-    if (d.order.length - d.idx <= 1) return fail(ERR.BAD_TARGET, 'nobody to pass to');
-    d.skipsLeft[ps.playerId]--;
-    d.order.splice(d.idx, 1);
+    if (!g || this.draftTurn(g) !== ps.playerId) return fail(ERR.NOT_YOUR_TURN);
+    if (!(g.skipsLeft[ps.playerId] > 0)) return fail(ERR.ALREADY, 'no skip left');
+    if (g.order.length - g.idx <= 1) return fail(ERR.BAD_TARGET, 'nobody to pass to');
+    g.skipsLeft[ps.playerId]--;
+    g.order.splice(g.idx, 1);
     // the skipper goes to the end; with 「AI 队友最后选择」 to the end of the humans still to pick — behind them, ahead of
     // the AI seats — and to the very end only when no other human is left to pass to [ASSUMED: the option's intent,
     // humans before AI, kept through a skip; no source, a remake option]

@@ -82,7 +82,7 @@ export function planUnite(m, results) {
       leaked.push({ enemyKey: l.enemyKey, mods: l.mods ? { ...l.mods } : null, lpr: l.lpr ?? 1, sourcePlayerId: ps.playerId, tag: l.tag ?? null, bounty });
     }
   }
-  return { helpers, leakers, leaked, notReentered };
+  return { helpers, leakers, leaked, notReentered, round: 1, skipVotes: new Set(), skipRemaining: helpers.length };
 }
 
 /**
