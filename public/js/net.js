@@ -131,6 +131,7 @@ export class Net {
     this.WS = opts.WebSocket || null;
     this.getToken = typeof opts.getToken === 'function' ? opts.getToken : () => null;
     this.getTokenClaim = typeof opts.getTokenClaim === 'function' ? opts.getTokenClaim : () => null;
+    this.getAccountToken = typeof opts.getAccountToken === 'function' ? opts.getAccountToken : () => null;
     this.now = opts.now || (() => Date.now());
     this.random = opts.random || Math.random;
     this.timers = opts.timers || {
@@ -388,6 +389,8 @@ export class Net {
     // `delta` says this build decodes `m.state` frames (shared/stateDelta.js). A server that does not speak it ignores
     // the field, and the client then keeps receiving the plain m.public / m.private frames it always got.
     const msg = { t: 'hello', rid, name: this.name, version: PROTOCOL_VERSION, delta: STATE_DELTA_VERSION };
+    // 账号 (docs/ACCOUNT.md): an account token authenticates the seat for cross-device reconnect
+    try { const accountToken = this.getAccountToken(); if (typeof accountToken === 'string' && accountToken.length > 0 && accountToken.length <= 128) msg.accountToken = accountToken; } catch { /* no account */ }
     let token = null;
     try { token = this.getToken(); } catch { token = null; }
     if (typeof token === 'string' && token.length > 0 && token.length <= 64) {
@@ -738,6 +741,11 @@ export class Net {
 // its own token (never another tab's), so it can't steal a live session either.
 
 const K_NAME = 'sp.name';
+const K_ACCOUNT = 'sp.accountToken'; // localStorage: this browser's signed-in account token (docs/ACCOUNT.md)
+/** Store (or clear) the signed-in account token; the next hello carries it. Title-screen sign-in calls this. */
+export function setAccountToken(token) {
+  try { if (token) localStorage.setItem(K_ACCOUNT, String(token)); else localStorage.removeItem(K_ACCOUNT); } catch { /* storage unavailable */ }
+}
 const K_TOKEN = 'sp.token';      // sessionStorage: this tab's token
 const K_WELCOME = 'sp.tokenWelcome'; // sessionStorage: { hash, at } from the first welcome for this token
 const K_RECENT = 'sp.tokens';    // localStorage: this browser's recent tokens, most recent first
@@ -1029,4 +1037,4 @@ export function createIdentity(deps = {}) {
 export const identity = createIdentity({ onYield: () => net.reconnectNow(net.helloName || net.name) });
 
 /** Browser connection singleton (created lazily-safe: nothing touches the network until connect()). */
-export const net = new Net({ getToken: () => identity.getToken(), getTokenClaim: () => identity.getTokenClaim() });
+export const net = new Net({ getToken: () => identity.getToken(), getTokenClaim: () => identity.getTokenClaim(), getAccountToken: () => { try { return localStorage.getItem(K_ACCOUNT); } catch { return null; } } });

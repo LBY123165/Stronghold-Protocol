@@ -94,12 +94,35 @@ const wantsTraffic = (query) => /(?:^|&)traffic(?:=(?:1|true|yes))?(?:&|$)/i.tes
  *   plugin studio (server/studio/index.js), or none
  * @returns {(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void}
  */
-export function createRequestHandler({ serveStatic, health, log, trustProxy = 'auto', studio = null, csp = null, trustedRuntime = null, announcements = null }) {
+export function createRequestHandler({ serveStatic, health, log, trustProxy = 'auto', studio = null, csp = null, trustedRuntime = null, announcements = null, accounts = null }) {
+  const accountAttempts = new Map();
   async function handleRequest(req, res) {
     const url = req.url || '/';
     if (url.length > MAX_URL_LENGTH) { sendError(req, res, 414, '请求地址过长 · URI too long'); return; }
     const parts = splitUrl(url);
     if (!parts) { sendError(req, res, 400, '请求地址无效 · Bad request'); return; }
+    // 账号 (docs/ACCOUNT.md): register / sign in. Before the method check — these are POST; rate-limited per address.
+    if (accounts && req.method === 'POST' && ['/api/account/register', '/api/account/login'].includes(parts.rawPath)) {
+      const address = clientAddress(req, trustProxy).ip;
+      const now = Date.now();
+      const prior = accountAttempts.get(address);
+      const attempts = prior && now - prior.since < 5 * 60_000 ? prior.count : 0;
+      if (attempts >= 12) { res.setHeader('Retry-After', '300'); sendJson(req, res, 429, { error: 'RATE_LIMITED' }); return; }
+      if (accountAttempts.size > 4096) for (const [ip, item] of accountAttempts) if (now - item.since >= 5 * 60_000) accountAttempts.delete(ip);
+      const chunks = []; let size = 0;
+      for await (const chunk of req) { size += chunk.length; if (size > 8192) { sendJson(req, res, 413, { error: 'REQUEST_TOO_LARGE' }); return; } chunks.push(chunk); }
+      let body;
+      try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { sendJson(req, res, 400, { error: 'BAD_REQUEST' }); return; }
+      const result = parts.rawPath.endsWith('/register')
+        ? await accounts.create(body?.username, body?.password)
+        : await accounts.login(body?.username, body?.password);
+      if (result.error) {
+        accountAttempts.set(address, { since: prior && now - prior.since < 5 * 60_000 ? prior.since : now, count: attempts + 1 });
+        const status = result.error === 'NAME_TAKEN' ? 409 : result.error === 'INVALID_INPUT' ? 400 : 401;
+        sendJson(req, res, status, { error: result.error });
+      } else { accountAttempts.delete(address); sendJson(req, res, 200, result); }
+      return;
+    }
     if (trustedRuntime && parts.rawPath.startsWith('/x/') && await trustedRuntime.route(req,res,parts.rawPath)) return;
     if (studio && studio.handles(parts.rawPath)) { await studio.handle(req, res, parts.rawPath, parts.query); return; }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
